@@ -37,6 +37,10 @@ button.alt{background:#0369a1}button:disabled{background:#4b5563;cursor:not-allo
 <label><input type="checkbox" value="c103" style="width:auto"> Localidades rurales</label>
 </div>
 <button id="sample" class="alt">Usar polígono de ejemplo (Guachochi)</button>
+<button id="usv" class="alt">🌲 Uso de suelo INEGI en mi predio (vector)</button>
+<div id="usvResult"></div>
+<button id="cuadro" class="alt">📐 Cuadro de construcción y superficie (vértices levantados)</button>
+<div id="cuadroResult"></div>
 <button id="generate">Generar mapa</button>
 <button id="png" class="alt" disabled>Exportar PNG</button>
 <button id="pdf" class="alt" disabled>Exportar PDF (imprimir)</button>
@@ -94,6 +98,25 @@ el.innerHTML='<h3>Uso de suelo y vegetación INEGI serie VII (vector recortado)<
 Object.entries(clases).sort((a,b)=>b[1]-a[1]).map(([n,ha])=>`<li>${n}: <strong>${ha.toFixed(2)} ha</strong></li>`).join('')+
 '</ul><p class="muted">Fuente: INEGI, escala 1:250 000. Para caracterización, no para linderos.</p>';
 }catch(e){el.innerHTML='<p>No se pudo consultar el INEGI. Inténtalo otra vez.</p>';}};
+document.getElementById('cuadro').onclick=()=>{
+if(!data)return alert('Primero adjunta tu polígono levantado o usa el de ejemplo.');
+const ring=data.features[0].geometry.coordinates[0].slice(0,-1);
+const lon0=ring[0][0],lat0=ring[0][1],zone=Math.floor((lon0+180)/6)+1;
+const k0=.9996,a=6378137,e2=.00669438,lam0=(zone*6-183)*Math.PI/180;
+const utm=([lon,lat])=>{const phi=lat*Math.PI/180,lam=lon*Math.PI/180;
+const N=a/Math.sqrt(1-e2*Math.sin(phi)**2),T=Math.tan(phi)**2,C=e2/(1-e2)*Math.cos(phi)**2;
+const A=(lam-lam0)*Math.cos(phi),M=a*((1-e2/4-3*e2**2/64)*phi-(3*e2/8+3*e2**2/32)*Math.sin(2*phi)+(15*e2**2/256)*Math.sin(4*phi));
+return[500000+k0*N*(A+(1-T+C)*A**3/6),k0*(M+N*Math.tan(phi)*(A**2/2+(5-T+9*C)*A**4/24))+(lat<0?1e7:0)];};
+const pts=ring.map(utm);let area2=0,per=0;const filas=[];
+pts.forEach(([x1,y1],i)=>{const[x2,y2]=pts[(i+1)%pts.length];const dx=x2-x1,dy=y2-y1;
+const dist=Math.hypot(dx,dy),az=(Math.atan2(dx,dy)*180/Math.PI+360)%360;per+=dist;area2+=x1*y2-x2*y1;
+const rumbo=az<=90?`N ${az.toFixed(2)}° E`:az<=180?`S ${(180-az).toFixed(2)}° E`:az<=270?`S ${(az-180).toFixed(2)}° W`:`N ${(360-az).toFixed(2)}° W`;
+filas.push(`<tr><td>${i+1}-${(i+1)%pts.length+1}</td><td>${rumbo}</td><td>${dist.toFixed(2)}</td><td>${x1.toFixed(2)}</td><td>${y1.toFixed(2)}</td></tr>`);});
+document.getElementById('cuadroResult').innerHTML=
+`<h3>Cuadro de construcción · UTM zona ${zone}N</h3>
+<p><strong>Superficie: ${(Math.abs(area2)/2).toLocaleString('es-MX',{maximumFractionDigits:2})} m² (${(Math.abs(area2)/20000).toFixed(4)} ha)</strong> · Perímetro: ${per.toFixed(2)} m</p>
+<table style="width:100%;border-collapse:collapse;font-size:.9em"><tr><th>Lado</th><th>Rumbo</th><th>Distancia (m)</th><th>X UTM</th><th>Y UTM</th></tr>${filas.join('')}</table>
+<p class="muted">La superficie legal sale de tus vértices levantados en campo, nunca de la cartografía 1:250 000 del INEGI. Para validez legal: levantamiento con GPS de precisión o estación total, colindancias verificadas y firma de profesional responsable.</p>`;};
 document.getElementById('generate').onclick=async()=>{
 if(!data)return alert('Primero carga tus datos o usa el ejemplo.');
 try{const r=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},
