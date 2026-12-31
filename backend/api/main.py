@@ -170,4 +170,9 @@ def forest(data: ForestIn):
         "nota": "Volumen estimado con factor de forma configurable; no es volumen oficial sin ecuación alométrica validada para la especie y sitio.",
     }
 
+@app.get("/api/qgis/status")
+def qgis_status_endpoint():
+    from backend.qgis.engine import qgis_status
+    return qgis_status()
+
 app.mount("/", StaticFiles(directory="apps/web", html=True), name="web")
