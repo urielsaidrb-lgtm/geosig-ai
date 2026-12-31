@@ -19,3 +19,7 @@ def test_forest():
     r = c.post("/api/forest", json={"trees": trees, "area_ha": 1}).json()
     assert r["arboles"] == 20 and r["area_basal_m2_ha"] > 0 and r["riqueza_especies"] == 2
     assert 0 < r["shannon"] < 1 and 0 < r["simpson"] < 1
+
+def test_qgis_status():
+    r = c.get("/api/qgis/status").json()
+    assert "available" in r
