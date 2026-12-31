@@ -9,6 +9,9 @@ Plataforma inteligente de sistemas de información geográfica para automatizar 
 - Cálculos geoespaciales reales con Shapely + PROJ: superficie (ha), perímetro, centroide, conversión a UTM, validación geométrica.
 - Vista previa cartográfica con norte, leyenda, escala de referencia, fuentes y CRS.
 - Exportación PNG, PDF (impresión) y GeoJSON.
+- Análisis espacial real: buffer, intersección, unión, diferencia, recorte y disolución (`POST /api/spatial`).
+- Inventario forestal real: densidad, área basal, volumen con factor de forma configurable, riqueza, Shannon y Simpson (`POST /api/forest`).
+- Lista maestra y estado por fases en `docs/FUNCIONES.md`.
 
 ## Aún no implementado (no simulado)
 - Fase 2: SHP, GeoPackage, GeoTIFF, topografía, hidrología, NDVI/NDMI/EVI, INEGI/Copernicus/USGS.
