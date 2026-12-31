@@ -260,6 +260,39 @@ def legal_cuadro(payload: dict):
             "cuadro_construccion": lados,
             "advertencia": "Superficie calculada del polígono levantado. Para validez legal se requiere levantamiento en campo (GPS de precisión/estación total), verificación de colindancias y firma de profesional responsable. Nunca uses cartografía 1:250 000 para linderos."}
 
+@app.post("/api/ficha")
+def ficha(payload: dict):
+    """Ficha de caracterización automática del predio."""
+    usv = inegi_usv(payload)
+    cuadro = legal_cuadro(payload)
+    total = usv["area_predio_ha"] or 1
+    tabla = [{"clase": k, "superficie_ha": v,
+              "porcentaje": round(v / total * 100, 2)}
+             for k, v in usv["superficies_ha"].items()]
+    return {
+        "superficie_total_ha": usv["area_predio_ha"],
+        "perimetro_m": cuadro["perimetro_m"], "crs": cuadro["crs"],
+        "superficie_por_clase": tabla,
+        "clase_dominante": tabla[0] if tabla else None,
+        "distribucion_espacial": f"{len(usv['geojson']['features'])} polígonos de clase dentro del predio",
+        "mapa_tematico_geojson": usv["geojson"],
+        "capas_utilizadas": [
+            {"capa": "Uso del suelo y vegetación serie VII (vector)",
+             "fuente": "INEGI FeatureServer lcidsig.inegi.org.mx",
+             "accion": "buscada y descargada automáticamente, recortada al predio",
+             "escala": "1:250 000"},
+            {"capa": "Base cartográfica", "fuente": "OpenStreetMap",
+             "accion": "descargada automáticamente como teselas", "escala": "variable"},
+            {"capa": "Polígono del predio", "fuente": "archivo del usuario",
+             "accion": "cargado por el usuario", "escala": "levantamiento"}],
+        "observaciones": [
+            "La caracterización usa cartografía INEGI 1:250 000: válida para microlocalización y descripción general.",
+            "No determina linderos ni superficies legales; la superficie total sale del polígono del usuario.",
+            "Clases menores a la unidad mínima cartografiable pueden no aparecer.",
+            usv["nota"]],
+        "tabla_csv": "clase,superficie_ha,porcentaje\n" + "\n".join(
+            f'"{t["clase"]}",{t["superficie_ha"]},{t["porcentaje"]}' for t in tabla)}
+
 @app.get("/api/qgis/status")
 def qgis_status_endpoint():
     from backend.qgis.engine import qgis_status
