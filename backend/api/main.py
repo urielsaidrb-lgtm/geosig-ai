@@ -69,7 +69,19 @@ def analyze(data: AnalyzeIn):
 
 @app.post("/api/upload")
 async def upload(file: UploadFile = File(...)):
-    raw = (await file.read()).decode("utf-8", errors="ignore")
+    content = await file.read()
+    if file.filename.lower().endswith(".zip"):
+        import zipfile, shapefile
+        zf = zipfile.ZipFile(io.BytesIO(content))
+        names = {n.lower().rsplit(".",1)[-1]: n for n in zf.namelist()}
+        if "shp" not in names:
+            return {"error": "El ZIP no contiene un .shp. Comprime juntos .shp, .shx, .dbf y .prj."}
+        reader = shapefile.Reader(shp=io.BytesIO(zf.read(names["shp"])),
+                                  dbf=io.BytesIO(zf.read(names["dbf"])) if "dbf" in names else None,
+                                  shx=io.BytesIO(zf.read(names["shx"])) if "shx" in names else None)
+        return {"geojson": reader.__geo_interface__,
+                "nota": "Shapefile leído. Verifica el CRS en el .prj antes de uso oficial."}
+    raw = content.decode("utf-8", errors="ignore")
     name = file.filename.lower()
     if name.endswith((".geojson", ".json")):
         return {"geojson": json.loads(raw)}
@@ -93,7 +105,7 @@ async def upload(file: UploadFile = File(...)):
                    {"type": "LineString", "coordinates": pts}
             feats.append({"type": "Feature", "properties": {}, "geometry": geom})
         return {"geojson": {"type": "FeatureCollection", "features": feats}}
-    return {"error": "Formato no soportado en Fase 1. Usa GeoJSON, KML o CSV con lon/lat. SHP/GPKG/GeoTIFF: Fase 2."}
+    return {"error": "Formato no soportado. Usa GeoJSON, KML, CSV con lon/lat o ZIP con Shapefile (.shp/.shx/.dbf/.prj)."}
 
 
 # --- Fase 2: análisis espacial real ---
