@@ -224,7 +224,11 @@ x.font='400 24px system-ui';x.fillText('Superficie: '+a.area_ha+' ha · Perímet
 // marco del mapa
 const MX=70,MY=145,MW=980,MH=690;
 const [minx,miny,maxx,maxy]=a.bbox,padx=(maxx-minx)*.35||.01,pady=(maxy-miny)*.35||.01;
-const L=minx-padx,R=maxx+padx,B=miny-pady,T=maxy+pady;
+let L=minx-padx,R=maxx+padx,B=miny-pady,T=maxy+pady;
+// corregir aspecto: 1° de longitud es más corto que 1° de latitud
+const cosLat=Math.cos(a.centroid.lat*Math.PI/180),need=(T-B)*MW/MH/cosLat;
+if(R-L<need){const c=(L+R)/2;L=c-need/2;R=c+need/2;}
+else{const needLat=(R-L)*cosLat*MH/MW,c=(B+T)/2;B=c-needLat/2;T=c+needLat/2;}
 const px=lon=>MX+(lon-L)/(R-L)*MW, py=lat=>MY+(T-lat)/(T-B)*MH;
 // teselas OSM reales
 const zoom=Math.max(5,Math.min(17,Math.floor(Math.log2(360/(R-L)))+1));
@@ -263,7 +267,7 @@ x.fillText('0',sx,sy-8);x.fillText((nice>=1000?(nice/1000)+' km':nice+' m'),sx+b
 // panel derecho: leyenda y cuadro de datos
 const PX=1085;x.textAlign='left';x.font='800 27px system-ui';x.fillText('Leyenda',PX,190);
 x.fillStyle='rgba(22,163,74,.35)';x.fillRect(PX,215,44,30);x.strokeStyle='#b91c1c';x.lineWidth=3;x.strokeRect(PX,215,44,30);
-x.fillStyle='#111';x.font='400 23px system-ui';x.fillText('Predio',PX+58,240);
+x.fillStyle='#111';x.font='400 23px system-ui';x.fillText((data.features[0].properties&&data.features[0].properties.tipo)?'Área de estudio':'Predio',PX+58,240);
 x.font='800 27px system-ui';x.fillText('Datos',PX,330);x.font='400 22px system-ui';
 const lines=['Superficie: '+a.area_ha+' ha','Perímetro: '+a.perimeter_m+' m',
 'Centroide: '+a.centroid.lat.toFixed(6)+',','  '+a.centroid.lon.toFixed(6),
@@ -272,8 +276,14 @@ lines.forEach((l,i)=>x.fillText(l,PX,372+i*36));
 // localizador
 x.strokeStyle='#111';x.lineWidth=2;x.strokeRect(PX,620,250,180);
 x.fillStyle='#dbeafe';x.fillRect(PX,620,250,180);
-const cxp=PX+125+(a.centroid.lon+102)/12*250,cyp=620+90-(a.centroid.lat-23)/9*180;
-x.fillStyle='#b91c1c';x.beginPath();x.arc(Math.max(PX+8,Math.min(PX+242,cxp)),Math.max(628,Math.min(792,cyp)),8,0,6.29);x.fill();
+await new Promise(res=>{const img=new Image();img.crossOrigin='anonymous';
+const lz=5,ln=2**lz,ltx=Math.floor((a.centroid.lon+180)/360*ln),
+lty=Math.floor((1-Math.log(Math.tan(a.centroid.lat*Math.PI/180)+1/Math.cos(a.centroid.lat*Math.PI/180))/Math.PI)/2*ln);
+img.onload=()=>{x.save();x.beginPath();x.rect(PX,620,250,180);x.clip();
+x.drawImage(img,PX-3,620-38,256,256);x.restore();res();};
+img.onerror=res;img.src=`https://tile.openstreetmap.org/${lz}/${ltx}/${lty}.png`;});
+x.fillStyle='#b91c1c';x.beginPath();x.arc(PX+125,710,8,0,6.29);x.fill();
+x.strokeStyle='#fff';x.lineWidth=2;x.stroke();
 x.fillStyle='#111';x.font='400 19px system-ui';x.textAlign='center';x.fillText('Ubicación (México)',PX+125,828);
 x.textAlign='left';x.font='400 20px system-ui';
 x.fillText('Fuente: datos del usuario · Base cartográfica: © OpenStreetMap',70,945);
