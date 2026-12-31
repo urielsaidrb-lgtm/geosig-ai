@@ -26,6 +26,16 @@ button.alt{background:#0369a1}button:disabled{background:#4b5563;cursor:not-allo
 <section class="panel">
 <label>Describe el mapa que necesitas</label>
 <textarea id="instruction" rows="5">Genera un mapa de microlocalización con coordenadas UTM, escala gráfica, norte y leyenda, tamaño carta horizontal.</textarea>
+<label>Plantilla de mapa</label>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
+<button class="alt plantilla" data-t="macrolocalización">🗺 Macrolocalización</button>
+<button class="alt plantilla" data-t="microlocalización">📍 Microlocalización</button>
+<button class="alt plantilla" data-t="uso de suelo y vegetación">🌲 Uso de suelo</button>
+<button class="alt plantilla" data-t="inventario forestal">🌳 Inventario forestal</button>
+</div>
+<label>Título del mapa y autor (para la composición)</label>
+<input type="text" id="tituloMapa" placeholder="Ej. Mapa de microlocalización de Las Yerbitas" style="width:100%;padding:12px;border-radius:10px;margin-bottom:8px">
+<input type="text" id="autorMapa" placeholder="Autor / responsable" style="width:100%;padding:12px;border-radius:10px">
 <label>O escribe solo el lugar y GeoSIG descarga todo</label>
 <input type="text" id="lugar" placeholder="Ej. Yerbitas, Guadalupe y Calvo, Chihuahua" style="width:100%;padding:12px;border-radius:10px">
 <button id="buscarLugar">📍 Buscar lugar y generar todo automáticamente</button>
@@ -48,6 +58,18 @@ button.alt{background:#0369a1}button:disabled{background:#4b5563;cursor:not-allo
 <div id="cuadroResult"></div>
 <button id="ficha">📋 Generar ficha de caracterización automática</button>
 <div id="fichaResult"></div>
+<h3>Herramientas rápidas</h3>
+<label>Buffer / área de influencia (metros)</label>
+<input type="number" id="bufferM" value="100" style="width:100%;padding:12px;border-radius:10px">
+<button class="alt" id="bufferBtn">Generar buffer</button>
+<label>Inventario forestal rápido (un árbol por línea: especie, DN cm, altura m)</label>
+<textarea id="inventario" rows="4" style="width:100%">Pinus,30,20
+Pinus,28,19
+Quercus,22,13</textarea>
+<button class="alt" id="inventarioBtn">Calcular inventario (densidad, área basal, volumen, diversidad)</button>
+<div id="herramientasResult"></div>
+<button class="alt" id="guardarProyecto">💾 Guardar proyecto en este dispositivo</button>
+<button class="alt" id="cargarProyecto">📂 Cargar proyecto guardado</button>
 <button id="generate">Generar mapa</button>
 <button id="png" class="alt" disabled>Exportar PNG</button>
 <button id="pdf" class="alt" disabled>Exportar PDF (imprimir)</button>
@@ -182,6 +204,10 @@ a.href=URL.createObjectURL(blob);a.download='geosig-paquete.zip';a.click();};
 document.getElementById('fichaPng').onclick=()=>{const a=document.createElement('a');
 a.href=cv.toDataURL('image/png');a.download='mapa-tematico-predio.png';a.click();};
 }catch(e){el.innerHTML='<p>No se pudo generar la ficha. Revisa tu conexión e inténtalo otra vez.</p>';}};
+document.querySelectorAll('.plantilla').forEach(b=>b.onclick=()=>{
+const t=b.dataset.t;document.getElementById('instruction').value=
+`Genera un mapa de ${t} con coordenadas UTM, escala gráfica y numérica, norte, leyenda, cuadrícula, cuadro de superficies, fuentes y fecha, tamaño carta horizontal.`;
+document.getElementById('tituloMapa').value='Mapa de '+t;});
 document.getElementById('buscarLugar').onclick=async()=>{
 const q=document.getElementById('lugar').value.trim()||
 (document.getElementById('instruction').value.match(/de ([^,.]+(?:,[^,.]+)*)\.?$/)||[])[1];
@@ -198,6 +224,41 @@ el.innerHTML=`<p>📍 <strong>${lugar.display_name}</strong><br>Coordenadas: ${l
 Área de estudio: círculo de 1 km alrededor de la localidad. No es un lindero de predio; para tu predio adjunta tu polígono.</p>`;
 document.getElementById('ficha').click();
 }catch(e){el.innerHTML='<p>No se pudo buscar el lugar. Revisa tu conexión.</p>';}};
+document.getElementById('bufferBtn').onclick=()=>{
+if(!data)return alert('Primero carga un polígono o busca un lugar.');
+const m=+document.getElementById('bufferM').value||100;
+const b=turf.buffer(data.features[0],m,{units:'meters'});
+show({type:'FeatureCollection',features:[b]});
+document.getElementById('herramientasResult').innerHTML=
+`<p>Buffer de ${m} m generado. Superficie resultante: <strong>${(turf.area(b)/10000).toFixed(2)} ha</strong>.</p>`;};
+document.getElementById('inventarioBtn').onclick=()=>{
+const filas=document.getElementById('inventario').value.trim().split(/\n/).map(l=>l.split(',').map(v=>v.trim()))
+.filter(f=>f.length>=2&&+f[1]>0);
+if(!filas.length)return alert('Escribe al menos un árbol: especie, DN cm, altura m');
+const areaHa=data?turf.area(data.features[0])/10000:1;
+let ab=0,vol=0;const esp={};
+filas.forEach(([e,dn,h])=>{const d=+dn/100,a=Math.PI*d*d/4;ab+=a;vol+=a*(+h||0)*0.5;esp[e]=(esp[e]||0)+1;});
+const n=filas.length,ps=Object.values(esp).map(c=>c/n);
+const shannon=-ps.reduce((s,p)=>s+p*Math.log(p),0),simpson=1-ps.reduce((s,p)=>s+p*p,0);
+document.getElementById('herramientasResult').innerHTML=
+`<h3>Inventario forestal</h3><ul>
+<li>Árboles: ${n} · Densidad: ${(n/areaHa).toFixed(1)} árboles/ha</li>
+<li>Área basal: ${ab.toFixed(3)} m² (${(ab/areaHa).toFixed(3)} m²/ha)</li>
+<li>Volumen estimado: ${vol.toFixed(2)} m³ (${(vol/areaHa).toFixed(2)} m³/ha), factor de forma 0.5</li>
+<li>Riqueza: ${Object.keys(esp).length} especies · Shannon: ${shannon.toFixed(3)} · Simpson: ${simpson.toFixed(3)}</li></ul>
+<p class="muted">Volumen estimado con factor de forma configurable; para uso oficial se requiere ecuación alométrica validada por especie y sitio.</p>`;};
+document.getElementById('guardarProyecto').onclick=()=>{
+localStorage.setItem('geosig-proyecto',JSON.stringify({data,
+instruction:document.getElementById('instruction').value,
+titulo:document.getElementById('tituloMapa').value,autor:document.getElementById('autorMapa').value}));
+alert('Proyecto guardado en este dispositivo.');};
+document.getElementById('cargarProyecto').onclick=()=>{
+const p=JSON.parse(localStorage.getItem('geosig-proyecto')||'null');
+if(!p)return alert('No hay proyecto guardado.');
+document.getElementById('instruction').value=p.instruction||'';
+document.getElementById('tituloMapa').value=p.titulo||'';
+document.getElementById('autorMapa').value=p.autor||'';
+if(p.data)show(p.data);alert('Proyecto cargado.');};
 document.getElementById('generate').onclick=async()=>{
 if(!data)return alert('Primero carga tus datos o usa el ejemplo.');
 try{const r=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -219,7 +280,7 @@ el.innerHTML=`<canvas id="layoutCanvas" width="1400" height="990" style="width:1
 const cv=document.getElementById('layoutCanvas'),x=cv.getContext('2d');
 x.fillStyle='#fff';x.fillRect(0,0,1400,990);x.strokeStyle='#111';x.lineWidth=3;x.strokeRect(18,18,1364,954);
 x.fillStyle='#111';x.textAlign='center';x.font='800 44px Georgia';
-x.fillText('Mapa de '+a.plan.map_type,700,78);
+x.fillText(document.getElementById('tituloMapa').value||('Mapa de '+a.plan.map_type),700,78);
 x.font='400 24px system-ui';x.fillText('Superficie: '+a.area_ha+' ha · Perímetro: '+a.perimeter_m+' m',700,116);
 // marco del mapa
 const MX=70,MY=145,MW=980,MH=690;
@@ -287,7 +348,8 @@ x.strokeStyle='#fff';x.lineWidth=2;x.stroke();
 x.fillStyle='#111';x.font='400 19px system-ui';x.textAlign='center';x.fillText('Ubicación (México)',PX+125,828);
 x.textAlign='left';x.font='400 20px system-ui';
 x.fillText('Fuente: datos del usuario · Base cartográfica: © OpenStreetMap',70,945);
-x.fillText('Generado con GeoSIG AI',1085,945);}
+x.fillText('Autor: '+(document.getElementById('autorMapa').value||'GeoSIG AI'),1085,920);
+x.fillText('Escala aprox. 1:'+Math.round(mPerPx*96/0.0254).toLocaleString('es-MX'),1085,945);}
 
 document.getElementById('png').onclick=()=>{const a=document.createElement('a');a.download='geosig-mapa.png';
 a.href=document.getElementById('layoutCanvas').toDataURL('image/png');a.click();};
