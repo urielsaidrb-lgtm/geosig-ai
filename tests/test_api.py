@@ -23,3 +23,16 @@ def test_forest():
 def test_qgis_status():
     r = c.get("/api/qgis/status").json()
     assert "available" in r
+
+def test_upload_shapefile_zip():
+    import io, zipfile, shapefile
+    shp, shx, dbf = io.BytesIO(), io.BytesIO(), io.BytesIO()
+    w = shapefile.Writer(shp=shp, shx=shx, dbf=dbf)
+    w.field("nombre", "C"); w.poly([[[-107.08,26.82],[-107.07,26.82],[-107.07,26.83],[-107.08,26.82]]])
+    w.record("Predio"); w.close()
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("predio.shp", shp.getvalue()); z.writestr("predio.shx", shx.getvalue())
+        z.writestr("predio.dbf", dbf.getvalue())
+    r = c.post("/api/upload", files={"file": ("predio.zip", buf.getvalue(), "application/zip")}).json()
+    assert r["geojson"]["features"][0]["properties"]["nombre"] == "Predio"
