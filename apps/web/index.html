@@ -25,6 +25,10 @@ button.alt{background:#0369a1}button:disabled{background:#4b5563;cursor:not-allo
 <section class="panel">
 <label>Describe el mapa que necesitas</label>
 <textarea id="instruction" rows="5">Genera un mapa de microlocalización con coordenadas UTM, escala gráfica, norte y leyenda, tamaño carta horizontal.</textarea>
+<label>O escribe solo el lugar y GeoSIG descarga todo</label>
+<input type="text" id="lugar" placeholder="Ej. Yerbitas, Guadalupe y Calvo, Chihuahua" style="width:100%;padding:12px;border-radius:10px">
+<button id="buscarLugar">📍 Buscar lugar y generar todo automáticamente</button>
+<div id="lugarResult"></div>
 <label>Adjunta tus datos (Shapefile en ZIP, GeoJSON, KML o CSV)</label>
 <input type="file" id="file" accept=".zip,.geojson,.json,.kml,.csv">
 <label>Capas oficiales INEGI (WMS)</label>
@@ -168,6 +172,22 @@ a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='ficha-
 document.getElementById('fichaPng').onclick=()=>{const a=document.createElement('a');
 a.href=cv.toDataURL('image/png');a.download='mapa-tematico-predio.png';a.click();};
 }catch(e){el.innerHTML='<p>No se pudo generar la ficha. Revisa tu conexión e inténtalo otra vez.</p>';}};
+document.getElementById('buscarLugar').onclick=async()=>{
+const q=document.getElementById('lugar').value.trim()||
+(document.getElementById('instruction').value.match(/de ([^,.]+(?:,[^,.]+)*)\.?$/)||[])[1];
+const el=document.getElementById('lugarResult');
+if(!q)return alert('Escribe el lugar, por ejemplo: Yerbitas, Guadalupe y Calvo, Chihuahua');
+el.innerHTML='<p>Buscando el lugar y descargando capas automáticamente…<br>• Geocodificador OpenStreetMap<br>• INEGI uso de suelo y vegetación serie VII (vector)<br>• Base OpenStreetMap</p>';
+try{const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(q));
+const res=await r.json();if(!res.length){el.innerHTML='<p>No encontré ese lugar. Prueba con municipio y estado.</p>';return;}
+const lugar=res[0],lon=+lugar.lon,lat=+lugar.lat;
+const area=turf.buffer(turf.point([lon,lat]),1,{units:'kilometers'});
+area.properties={nombre:lugar.display_name,tipo:'Área de estudio de 1 km alrededor de la localidad (no es un predio)'};
+show({type:'FeatureCollection',features:[area]});
+el.innerHTML=`<p>📍 <strong>${lugar.display_name}</strong><br>Coordenadas: ${lat.toFixed(6)}, ${lon.toFixed(6)}<br>
+Área de estudio: círculo de 1 km alrededor de la localidad. No es un lindero de predio; para tu predio adjunta tu polígono.</p>`;
+document.getElementById('ficha').click();
+}catch(e){el.innerHTML='<p>No se pudo buscar el lugar. Revisa tu conexión.</p>';}};
 document.getElementById('generate').onclick=async()=>{
 if(!data)return alert('Primero carga tus datos o usa el ejemplo.');
 try{const r=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},
