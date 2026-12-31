@@ -1,0 +1,9 @@
+services:
+  backend:
+    build: ..
+    ports: ["8000:8000"]
+    environment: ["QGIS_SERVER_URL=http://qgis-server/ows"]
+  qgis-server:
+    image: qgis/qgis-server:latest
+    ports: ["8080:80"]
+    volumes: ["../projects:/projects:ro"]
