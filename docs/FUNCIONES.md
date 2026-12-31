@@ -4,7 +4,8 @@ Principio: la IA interpreta, planifica, coordina y explica. Los cálculos se eje
 
 ## Ya funcional
 - Instrucciones en lenguaje natural (tipo de mapa, UTM, escala, norte, leyenda, papel).
-- Importación GeoJSON, KML, CSV lon/lat; visor MapLibre + OpenStreetMap.
+- Importación Shapefile (ZIP con .shp/.shx/.dbf/.prj), GeoJSON, KML, CSV lon/lat; visor MapLibre + OpenStreetMap.
+- Capas oficiales INEGI por WMS (gaia.inegi.org.mx): uso de suelo y vegetación serie VII, suelos, curvas de nivel, límites municipales, red nacional de caminos y localidades rurales. Son imágenes WMS de visualización, no vectores editables.
 - Superficie, perímetro, centroide, UTM, validación geométrica (Shapely + PROJ).
 - Análisis espacial: buffer, intersección, unión, diferencia, recorte, disolución.
 - Inventario forestal: densidad, área basal, volumen con factor de forma configurable, riqueza, Shannon y Simpson.
