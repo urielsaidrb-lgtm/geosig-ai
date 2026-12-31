@@ -8,3 +8,14 @@ def test_health(): assert c.get("/health").json()["status"] == "ok"
 def test_analyze():
     r = c.post("/api/analyze", json={"geojson": GJ, "instruction": "mapa de microlocalización con UTM, escala, norte y leyenda"}).json()
     assert r["area_ha"] > 90 and r["valid"] and r["plan"]["utm"] and r["centroid"]["utm_crs"]
+
+def test_buffer():
+    r = c.post("/api/spatial", json={"operation": "buffer", "geojson": GJ, "distance_m": 100}).json()
+    assert r["area_ha"] > 110 and r["geojson"]["features"]
+
+def test_forest():
+    trees = [{"especie": "Pinus", "dn_cm": 30, "altura_m": 20}] * 10 + \
+            [{"especie": "Quercus", "dn_cm": 20, "altura_m": 12}] * 10
+    r = c.post("/api/forest", json={"trees": trees, "area_ha": 1}).json()
+    assert r["arboles"] == 20 and r["area_basal_m2_ha"] > 0 and r["riqueza_especies"] == 2
+    assert 0 < r["shannon"] < 1 and 0 < r["simpson"] < 1
