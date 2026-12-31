@@ -95,4 +95,79 @@ async def upload(file: UploadFile = File(...)):
         return {"geojson": {"type": "FeatureCollection", "features": feats}}
     return {"error": "Formato no soportado en Fase 1. Usa GeoJSON, KML o CSV con lon/lat. SHP/GPKG/GeoTIFF: Fase 2."}
 
+
+# --- Fase 2: análisis espacial real ---
+class SpatialIn(BaseModel):
+    operation: str
+    geojson: dict
+    other: dict | None = None
+    distance_m: float = 100
+
+@app.post("/api/spatial")
+def spatial(data: SpatialIn):
+    from shapely.ops import unary_union
+    def union_of(gj):
+        gs = [shape(f["geometry"]) for f in features(gj) if f.get("geometry")]
+        return unary_union(gs) if gs else None
+    a = union_of(data.geojson)
+    if a is None: return {"error": "Sin geometrías."}
+    cx, cy = a.centroid.x, a.centroid.y
+    utm_list = query_utm_crs_info(datum_name="WGS 84", area_of_interest=AreaOfInterest(cx, cy, cx, cy))
+    utm = CRS.from_epsg(utm_list[0].code) if utm_list else CRS.from_epsg(32613)
+    to_utm = Transformer.from_crs("EPSG:4326", utm, always_xy=True)
+    to_geo = Transformer.from_crs(utm, "EPSG:4326", always_xy=True)
+    ap = shp_transform(to_utm.transform, a)
+    op = data.operation.lower()
+    if op == "buffer":
+        result_p = ap.buffer(data.distance_m)
+    elif op in ("interseccion", "union", "diferencia", "recorte"):
+        if not data.other: return {"error": "Esta operación necesita una segunda capa (other)."}
+        bp = shp_transform(to_utm.transform, union_of(data.other))
+        result_p = {"interseccion": ap.intersection(bp), "union": ap.union(bp),
+                    "diferencia": ap.difference(bp), "recorte": ap.intersection(bp)}[op]
+    elif op == "disolucion":
+        result_p = ap
+    else:
+        return {"error": f"Operación no soportada: {op}. Usa buffer, interseccion, union, diferencia, recorte o disolucion."}
+    result = shp_transform(to_geo.transform, result_p)
+    return {"operation": op, "area_ha": round(result_p.area / 10000, 4),
+            "perimeter_m": round(result_p.length, 2), "valid": bool(result.is_valid),
+            "geojson": {"type": "FeatureCollection", "features": [
+                {"type": "Feature", "properties": {"operacion": op}, "geometry": mapping(result)}]}}
+
+# --- Fase 3: inventario forestal real ---
+class Tree(BaseModel):
+    especie: str = "Sin identificar"
+    dn_cm: float
+    altura_m: float | None = None
+
+class ForestIn(BaseModel):
+    trees: list[Tree]
+    area_ha: float
+    factor_forma: float = 0.5
+
+@app.post("/api/forest")
+def forest(data: ForestIn):
+    import math
+    from collections import Counter
+    if not data.trees or data.area_ha <= 0:
+        return {"error": "Se necesitan árboles y una superficie mayor a cero."}
+    basal = sum(math.pi * (t.dn_cm / 200) ** 2 for t in data.trees)
+    volumen = sum(math.pi * (t.dn_cm / 200) ** 2 * (t.altura_m or 0) * data.factor_forma
+                  for t in data.trees if t.altura_m)
+    counts = Counter(t.especie for t in data.trees)
+    total = len(data.trees)
+    ps = [c / total for c in counts.values()]
+    shannon = -sum(p * math.log(p) for p in ps)
+    simpson = 1 - sum(p * p for p in ps)
+    return {
+        "arboles": total, "densidad_arboles_ha": round(total / data.area_ha, 2),
+        "area_basal_m2": round(basal, 4), "area_basal_m2_ha": round(basal / data.area_ha, 4),
+        "volumen_m3": round(volumen, 4), "volumen_m3_ha": round(volumen / data.area_ha, 4),
+        "factor_forma_usado": data.factor_forma,
+        "especies": dict(counts), "riqueza_especies": len(counts),
+        "shannon": round(shannon, 4), "simpson": round(simpson, 4),
+        "nota": "Volumen estimado con factor de forma configurable; no es volumen oficial sin ecuación alométrica validada para la especie y sitio.",
+    }
+
 app.mount("/", StaticFiles(directory="apps/web", html=True), name="web")
