@@ -4,6 +4,7 @@
 <script src="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/@turf/turf@7/turf.min.js"></script>
 <script src="https://unpkg.com/shpjs@6/dist/shp.min.js"></script>
+<script src="https://unpkg.com/jszip@3/dist/jszip.min.js"></script>
 <link href="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.css" rel="stylesheet">
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,sans-serif;background:#111827;color:#f9fafb}
@@ -29,7 +30,7 @@ button.alt{background:#0369a1}button:disabled{background:#4b5563;cursor:not-allo
 <input type="text" id="lugar" placeholder="Ej. Yerbitas, Guadalupe y Calvo, Chihuahua" style="width:100%;padding:12px;border-radius:10px">
 <button id="buscarLugar">📍 Buscar lugar y generar todo automáticamente</button>
 <div id="lugarResult"></div>
-<label>Adjunta tus datos (Shapefile en ZIP, GeoJSON, KML o CSV)</label>
+<label>Opcional: adjunta tu polígono de predio (Shapefile en ZIP, GeoJSON, KML o CSV). Si solo escribes el lugar, no necesitas archivos.</label>
 <input type="file" id="file" accept=".zip,.geojson,.json,.kml,.csv">
 <label>Capas oficiales INEGI (WMS)</label>
 <div id="inegi" style="display:grid;gap:6px;margin:8px 0">
@@ -165,10 +166,19 @@ ${tabla.map(([n,ha])=>`<tr><td><span style="display:inline-block;width:14px;heig
 • Tu polígono del predio</p>
 <p class="muted"><strong>Observaciones:</strong> escala 1:250 000, válida para caracterización y microlocalización. No determina linderos ni superficies legales; la superficie total sale de tu polígono. Clases muy pequeñas pueden no aparecer a esta escala.</p>
 <button class="alt" id="fichaCsv">⬇ Descargar tabla CSV</button>
-<button class="alt" id="fichaPng">⬇ Descargar mapa temático PNG</button><div id="fichaMap"></div>`;
+<button class="alt" id="fichaPng">⬇ Descargar mapa temático PNG</button>
+<button class="alt" id="fichaZip">⬇ Descargar paquete de archivos (ZIP: capas GeoJSON + tabla + mapa)</button><div id="fichaMap"></div>`;
 cv.style.width='100%';document.getElementById('fichaMap').appendChild(cv);
 document.getElementById('fichaCsv').onclick=()=>{const a=document.createElement('a');
 a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='ficha-caracterizacion.csv';a.click();};
+document.getElementById('fichaZip').onclick=async()=>{const zip=new JSZip();
+zip.file('uso-suelo-vegetacion-inegi-recortado.geojson',JSON.stringify({type:'FeatureCollection',features:recorte}));
+zip.file('area-de-estudio.geojson',JSON.stringify(data));
+zip.file('ficha-caracterizacion.csv',csv);
+zip.file('mapa-tematico.png',cv.toDataURL('image/png').split(',')[1],{base64:true});
+zip.file('FUENTES.txt','Capas utilizadas, buscadas y descargadas automaticamente por GeoSIG AI:\n- INEGI, Uso del suelo y vegetacion serie VII (vector, 1:250 000), FeatureServer lcidsig.inegi.org.mx\n- OpenStreetMap, base cartografica y geocodificador Nominatim\n- Poligono/area de estudio generado en GeoSIG AI\nObservacion: escala 1:250 000, no determina linderos ni superficies legales.');
+const blob=await zip.generateAsync({type:'blob'});const a=document.createElement('a');
+a.href=URL.createObjectURL(blob);a.download='geosig-paquete.zip';a.click();};
 document.getElementById('fichaPng').onclick=()=>{const a=document.createElement('a');
 a.href=cv.toDataURL('image/png');a.download='mapa-tematico-predio.png';a.click();};
 }catch(e){el.innerHTML='<p>No se pudo generar la ficha. Revisa tu conexión e inténtalo otra vez.</p>';}};
