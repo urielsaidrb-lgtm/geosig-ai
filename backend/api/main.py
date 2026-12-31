@@ -222,6 +222,44 @@ def inegi_usv(payload: dict):
             "geojson": {"type": "FeatureCollection", "features": recorte},
             "nota": "Escala 1:250 000: válido para microlocalización y caracterización, no para linderos."}
 
+@app.post("/api/legal/cuadro")
+def legal_cuadro(payload: dict):
+    """Cuadro de construcción desde vértices levantados (GPS/estación total).
+
+    La superficie legal sale del polígono levantado en campo, nunca de
+    cartografía 1:250 000. Este cálculo no sustituye el levantamiento ni
+    la firma de un profesional responsable.
+    """
+    import math
+    geom = features(payload["geojson"])[0]["geometry"]
+    ring = list(shape(geom).exterior.coords)
+    if ring[0] == ring[-1]:
+        ring = ring[:-1]
+    zone = int((ring[0][0] + 180) // 6) + 1
+    epsg = (32600 if ring[0][1] >= 0 else 32700) + zone
+    tr = Transformer.from_crs(4326, epsg, always_xy=True)
+    pts = [tr.transform(x, y) for x, y in ring]
+    lados, area2 = [], 0.0
+    for i, (x1, y1) in enumerate(pts):
+        x2, y2 = pts[(i + 1) % len(pts)]
+        dx, dy = x2 - x1, y2 - y1
+        dist = math.hypot(dx, dy)
+        az = (math.degrees(math.atan2(dx, dy)) + 360) % 360
+        if az <= 90: rumbo = f"N {az:.2f}° E"
+        elif az <= 180: rumbo = f"S {180-az:.2f}° E"
+        elif az <= 270: rumbo = f"S {az-180:.2f}° W"
+        else: rumbo = f"N {360-az:.2f}° W"
+        lados.append({"lado": f"{i+1}-{(i+1)%len(pts)+1}", "rumbo": rumbo,
+                      "azimut": round(az, 4), "distancia_m": round(dist, 3),
+                      "x_utm": round(x1, 3), "y_utm": round(y1, 3)})
+        area2 += x1 * y2 - x2 * y1
+    return {"crs": f"EPSG:{epsg}", "vertices": len(pts),
+            "superficie_m2": round(abs(area2) / 2, 2),
+            "superficie_ha": round(abs(area2) / 20000, 4),
+            "perimetro_m": round(sum(l["distancia_m"] for l in lados), 3),
+            "cuadro_construccion": lados,
+            "advertencia": "Superficie calculada del polígono levantado. Para validez legal se requiere levantamiento en campo (GPS de precisión/estación total), verificación de colindancias y firma de profesional responsable. Nunca uses cartografía 1:250 000 para linderos."}
+
 @app.get("/api/qgis/status")
 def qgis_status_endpoint():
     from backend.qgis.engine import qgis_status
