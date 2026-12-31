@@ -73,24 +73,71 @@ const a=analysis;
 document.getElementById('result').textContent=
 `Tipo: ${a.plan.map_type}\nSuperficie: ${a.area_ha} ha\nPerímetro: ${a.perimeter_m} m\nCentroide: ${a.centroid.lat.toFixed(6)}, ${a.centroid.lon.toFixed(6)}\nUTM (EPSG:${a.centroid.utm_crs}): X ${a.centroid.utm_x} · Y ${a.centroid.utm_y}\nGeometrías: ${JSON.stringify(a.geometry_types)}\nVálida: ${a.valid?'sí':'no — '+a.validity}\nFuente: ${a.source}`;
 renderLayout();['png','pdf','gj'].forEach(id=>document.getElementById(id).disabled=false);};
-function renderLayout(){const a=analysis;const el=document.getElementById('layout');el.style.display='block';
-el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:start">
-<div><h2 style="margin:0">Mapa de ${a.plan.map_type}</h2><p>Superficie: <b>${a.area_ha} ha</b> · Perímetro: ${a.perimeter_m} m<br>
-Centroide UTM EPSG:${a.centroid.utm_crs}: X ${a.centroid.utm_x} · Y ${a.centroid.utm_y}</p></div>
-<div style="text-align:center;font-size:2rem">↑<div style="font-size:.9rem;font-weight:800">N</div></div></div>
-<canvas id="layoutCanvas" width="1100" height="620" style="width:100%;border:2px solid #14532d"></canvas>
-<div style="display:flex;justify-content:space-between;margin-top:10px"><span>▬▬▬▬▬ Escala gráfica (referencia visual)</span>
-<span><i style="display:inline-block;width:16px;height:16px;background:#16a34a;opacity:.5;border:2px solid #14532d"></i> Predio</span></div>
-<p style="font-size:.85rem">Fuente: datos del usuario · Base: © OpenStreetMap · CRS de cálculo: EPSG:${a.centroid.utm_crs} · Generado por GeoSIG AI Fase 1</p>`;
-const cv=document.getElementById('layoutCanvas'),x=cv.getContext('2d');x.fillStyle='#e7f3e7';x.fillRect(0,0,1100,620);
-const [minx,miny,maxx,maxy]=a.bbox,pad=.15,dx=(maxx-minx)*pad||.001,dy=(maxy-miny)*pad||.001;
-const px=lon=>60+(lon-(minx-dx))/((maxx+dx)-(minx-dx))*980, py=lat=>560-(lat-(miny-dy))/((maxy+dy)-(miny-dy))*500;
-x.strokeStyle='#9ca3af';for(let i=0;i<=4;i++){x.beginPath();x.moveTo(60+i*245,30);x.lineTo(60+i*245,580);x.stroke();
-x.beginPath();x.moveTo(60,30+i*137);x.lineTo(1040,30+i*137);x.stroke();}
+async function renderLayout(){const a=analysis;const el=document.getElementById('layout');el.style.display='block';
+el.innerHTML=`<canvas id="layoutCanvas" width="1400" height="990" style="width:100%;border:1px solid #111"></canvas>`;
+const cv=document.getElementById('layoutCanvas'),x=cv.getContext('2d');
+x.fillStyle='#fff';x.fillRect(0,0,1400,990);x.strokeStyle='#111';x.lineWidth=3;x.strokeRect(18,18,1364,954);
+x.fillStyle='#111';x.textAlign='center';x.font='800 44px Georgia';
+x.fillText('Mapa de '+a.plan.map_type,700,78);
+x.font='400 24px system-ui';x.fillText('Superficie: '+a.area_ha+' ha · Perímetro: '+a.perimeter_m+' m',700,116);
+// marco del mapa
+const MX=70,MY=145,MW=980,MH=690;
+const [minx,miny,maxx,maxy]=a.bbox,padx=(maxx-minx)*.35||.01,pady=(maxy-miny)*.35||.01;
+const L=minx-padx,R=maxx+padx,B=miny-pady,T=maxy+pady;
+const px=lon=>MX+(lon-L)/(R-L)*MW, py=lat=>MY+(T-lat)/(T-B)*MH;
+// teselas OSM reales
+const zoom=Math.max(5,Math.min(17,Math.floor(Math.log2(360/(R-L)))+1));
+const n=2**zoom,tx0=Math.floor((L+180)/360*n),tx1=Math.floor((R+180)/360*n);
+const tyOf=lat=>Math.floor((1-Math.log(Math.tan(lat*Math.PI/180)+1/Math.cos(lat*Math.PI/180))/Math.PI)/2*n);
+const ty0=tyOf(T),ty1=tyOf(B);
+const lonOfTx=tx=>tx/n*360-180, latOfTy=ty=>Math.atan(Math.sinh(Math.PI*(1-2*ty/n)))*180/Math.PI;
+x.save();x.beginPath();x.rect(MX,MY,MW,MH);x.clip();
+await Promise.allSettled(Array.from({length:(tx1-tx0+1)*(ty1-ty0+1)},(_,i)=>{
+const tx=tx0+i%(tx1-tx0+1),ty=ty0+Math.floor(i/(tx1-tx0+1));
+return new Promise(res=>{const img=new Image();img.crossOrigin='anonymous';
+img.onload=()=>{x.drawImage(img,px(lonOfTx(tx)),py(latOfTy(ty)),px(lonOfTx(tx+1))-px(lonOfTx(tx)),py(latOfTy(ty+1))-py(latOfTy(ty)));res()};
+img.onerror=res;img.src=`https://tile.openstreetmap.org/${zoom}/${tx}/${ty}.png`;});}));
+// polígono
 (data.features||[data]).forEach(f=>{const g=f.geometry;const polys=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
-polys.forEach(p=>p.forEach(ring=>{x.beginPath();ring.forEach((p,i)=>i?x.lineTo(px(p[0]),py(p[1])):x.moveTo(px(p[0]),py(p[1])));x.closePath();
-x.fillStyle='rgba(22,163,74,.4)';x.fill();x.strokeStyle='#14532d';x.lineWidth=4;x.stroke();}));});
-x.fillStyle='#111';x.font='700 24px system-ui';x.fillText(a.area_ha+' ha',500,320);}
+polys.forEach(p=>p.forEach(ring=>{x.beginPath();ring.forEach((pt,i)=>i?x.lineTo(px(pt[0]),py(pt[1])):x.moveTo(px(pt[0]),py(pt[1])));x.closePath();
+x.fillStyle='rgba(22,163,74,.35)';x.fill();x.strokeStyle='#b91c1c';x.lineWidth=4;x.stroke();}));});
+x.restore();
+// cuadrícula con coordenadas
+x.strokeStyle='rgba(17,24,39,.55)';x.lineWidth=1;x.fillStyle='#111';x.font='400 19px system-ui';
+for(let i=0;i<=4;i++){const lon=L+(R-L)*i/4,X=px(lon);x.beginPath();x.moveTo(X,MY);x.lineTo(X,MY+MH);x.stroke();
+x.textAlign='center';x.fillText(lon.toFixed(4)+'°',X,MY+MH+28);}
+for(let i=0;i<=4;i++){const lat=B+(T-B)*i/4,Y=py(lat);x.beginPath();x.moveTo(MX,Y);x.lineTo(MX+MW,Y);x.stroke();
+x.textAlign='right';x.fillText(lat.toFixed(4)+'°',MX-8,Y+6);}
+x.strokeStyle='#111';x.lineWidth=3;x.strokeRect(MX,MY,MW,MH);
+// norte
+x.textAlign='center';x.fillStyle='#111';x.font='800 34px system-ui';x.fillText('N',MX+MW-42,MY+48);
+x.beginPath();x.moveTo(MX+MW-42,MY+58);x.lineTo(MX+MW-58,MY+118);x.lineTo(MX+MW-42,MY+102);x.lineTo(MX+MW-26,MY+118);x.closePath();x.fill();
+// escala gráfica real
+const mPerPx=111320*Math.cos(a.centroid.lat*Math.PI/180)*(R-L)/MW;
+const target=200*mPerPx,pow=10**Math.floor(Math.log10(target)),nice=[1,2,5,10].map(v=>v*pow).sort((p,q)=>Math.abs(p-target)-Math.abs(q-target))[0];
+const barPx=nice/mPerPx,sx=MX+30,sy=MY+MH-42;
+for(let i=0;i<4;i++){x.fillStyle=i%2?'#fff':'#111';x.fillRect(sx+i*barPx/4,sy,barPx/4,14);x.strokeStyle='#111';x.lineWidth=1.5;x.strokeRect(sx+i*barPx/4,sy,barPx/4,14);}
+x.fillStyle='#111';x.font='400 19px system-ui';x.textAlign='center';
+x.fillText('0',sx,sy-8);x.fillText((nice>=1000?(nice/1000)+' km':nice+' m'),sx+barPx,sy-8);
+// panel derecho: leyenda y cuadro de datos
+const PX=1085;x.textAlign='left';x.font='800 27px system-ui';x.fillText('Leyenda',PX,190);
+x.fillStyle='rgba(22,163,74,.35)';x.fillRect(PX,215,44,30);x.strokeStyle='#b91c1c';x.lineWidth=3;x.strokeRect(PX,215,44,30);
+x.fillStyle='#111';x.font='400 23px system-ui';x.fillText('Predio',PX+58,240);
+x.font='800 27px system-ui';x.fillText('Datos',PX,330);x.font='400 22px system-ui';
+const lines=['Superficie: '+a.area_ha+' ha','Perímetro: '+a.perimeter_m+' m',
+'Centroide: '+a.centroid.lat.toFixed(6)+',','  '+a.centroid.lon.toFixed(6),
+'CRS cálculo: EPSG:'+a.centroid.utm_crs,'Fecha: '+new Date().toLocaleDateString('es-MX')];
+lines.forEach((l,i)=>x.fillText(l,PX,372+i*36));
+// localizador
+x.strokeStyle='#111';x.lineWidth=2;x.strokeRect(PX,620,250,180);
+x.fillStyle='#dbeafe';x.fillRect(PX,620,250,180);
+const cxp=PX+125+(a.centroid.lon+102)/12*250,cyp=620+90-(a.centroid.lat-23)/9*180;
+x.fillStyle='#b91c1c';x.beginPath();x.arc(Math.max(PX+8,Math.min(PX+242,cxp)),Math.max(628,Math.min(792,cyp)),8,0,6.29);x.fill();
+x.fillStyle='#111';x.font='400 19px system-ui';x.textAlign='center';x.fillText('Ubicación (México)',PX+125,828);
+x.textAlign='left';x.font='400 20px system-ui';
+x.fillText('Fuente: datos del usuario · Base cartográfica: © OpenStreetMap',70,945);
+x.fillText('Generado con GeoSIG AI',1085,945);}
+
 document.getElementById('png').onclick=()=>{const a=document.createElement('a');a.download='geosig-mapa.png';
 a.href=document.getElementById('layoutCanvas').toDataURL('image/png');a.click();};
 document.getElementById('pdf').onclick=()=>window.print();
