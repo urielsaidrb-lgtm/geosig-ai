@@ -3,6 +3,7 @@
 <title>GeoSIG AI</title>
 <script src="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/@turf/turf@7/turf.min.js"></script>
+<script src="https://unpkg.com/shpjs@6/dist/shp.min.js"></script>
 <link href="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.css" rel="stylesheet">
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,sans-serif;background:#111827;color:#f9fafb}
@@ -24,8 +25,17 @@ button.alt{background:#0369a1}button:disabled{background:#4b5563;cursor:not-allo
 <section class="panel">
 <label>Describe el mapa que necesitas</label>
 <textarea id="instruction" rows="5">Genera un mapa de microlocalización con coordenadas UTM, escala gráfica, norte y leyenda, tamaño carta horizontal.</textarea>
-<label>Adjunta tus datos (GeoJSON, KML o CSV con lon/lat)</label>
-<input type="file" id="file" accept=".geojson,.json,.kml,.csv">
+<label>Adjunta tus datos (Shapefile en ZIP, GeoJSON, KML o CSV)</label>
+<input type="file" id="file" accept=".zip,.geojson,.json,.kml,.csv">
+<label>Capas oficiales INEGI (WMS)</label>
+<div id="inegi" style="display:grid;gap:6px;margin:8px 0">
+<label><input type="checkbox" value="c783" style="width:auto"> Uso de suelo y vegetación serie VII</label>
+<label><input type="checkbox" value="c416" style="width:auto"> Suelos</label>
+<label><input type="checkbox" value="c206" style="width:auto"> Curvas de nivel</label>
+<label><input type="checkbox" value="c101" style="width:auto"> Límites municipales</label>
+<label><input type="checkbox" value="RNC" style="width:auto"> Red nacional de caminos</label>
+<label><input type="checkbox" value="c103" style="width:auto"> Localidades rurales</label>
+</div>
 <button id="sample" class="alt">Usar polígono de ejemplo (Guachochi)</button>
 <button id="generate">Generar mapa</button>
 <button id="png" class="alt" disabled>Exportar PNG</button>
@@ -47,12 +57,20 @@ map.addLayer({id:'line',type:'line',source:'data',paint:{'line-color':'#14532d',
 const c=[];(function walk(x){if(Array.isArray(x)&&typeof x[0]==='number')c.push(x);else if(Array.isArray(x))x.forEach(walk)})(gj.features?.map(f=>f.geometry.coordinates)||gj.geometry?.coordinates);
 const b=c.reduce((a,p)=>[[Math.min(a[0][0],p[0]),Math.min(a[0][1],p[1])],[Math.max(a[1][0],p[0]),Math.max(a[1][1],p[1])]],[[180,90],[-180,-90]]);
 map.fitBounds(b,{padding:40});}
+document.querySelectorAll('#inegi input').forEach(cb=>cb.onchange=()=>{
+const id='inegi-'+cb.value;
+if(cb.checked){map.addSource(id,{type:'raster',tiles:[
+'https://gaia.inegi.org.mx/NLB/tunnel/wms/wms61?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS='+cb.value+
+'&STYLES=&FORMAT=image/png&TRANSPARENT=true&SRS=EPSG:3857&WIDTH=256&HEIGHT=256&BBOX={bbox-epsg-3857}'],
+tileSize:256,attribution:'INEGI'});map.addLayer({id,type:'raster',source:id,paint:{'raster-opacity':.75}});}
+else if(map.getLayer(id)){map.removeLayer(id);map.removeSource(id);}});
 document.getElementById('sample').onclick=()=>{show(sample);document.getElementById('result').textContent='Polígono de ejemplo cargado (no es un predio real). Ahora toca Generar mapa.'};
 document.getElementById('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
 const fd=new FormData();fd.append('file',f);
 try{const r=await fetch('/api/upload',{method:'POST',body:fd});const j=await r.json();
 if(j.error)return alert(j.error);show(j.geojson);}
-catch(err){const text=await f.text();
+catch(err){if(f.name.endsWith('.zip')){show(await shp(await f.arrayBuffer()));return;}
+const text=await f.text();
 if(f.name.endsWith('.csv')){const rows=text.trim().split(/\n/);const head=rows[0].split(',').map(h=>h.trim().toLowerCase());
 const li=head.findIndex(h=>['lon','lng','longitud','x'].includes(h)),la=head.findIndex(h=>['lat','latitud','y'].includes(h));
 show({type:'FeatureCollection',features:rows.slice(1).map(r=>{const c=r.split(',');return{type:'Feature',properties:{},geometry:{type:'Point',coordinates:[parseFloat(c[li]),parseFloat(c[la])]}}})});}
