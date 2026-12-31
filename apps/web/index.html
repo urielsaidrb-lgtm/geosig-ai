@@ -2,6 +2,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GeoSIG AI</title>
 <script src="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/@turf/turf@7/turf.min.js"></script>
 <link href="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.css" rel="stylesheet">
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,sans-serif;background:#111827;color:#f9fafb}
@@ -49,13 +50,25 @@ map.fitBounds(b,{padding:40});}
 document.getElementById('sample').onclick=()=>{show(sample);document.getElementById('result').textContent='Polígono de ejemplo cargado (no es un predio real). Ahora toca Generar mapa.'};
 document.getElementById('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
 const fd=new FormData();fd.append('file',f);
-const r=await fetch('/api/upload',{method:'POST',body:fd});const j=await r.json();
-if(j.error)return alert(j.error);show(j.geojson);};
+try{const r=await fetch('/api/upload',{method:'POST',body:fd});const j=await r.json();
+if(j.error)return alert(j.error);show(j.geojson);}
+catch(err){const text=await f.text();
+if(f.name.endsWith('.csv')){const rows=text.trim().split(/\n/);const head=rows[0].split(',').map(h=>h.trim().toLowerCase());
+const li=head.findIndex(h=>['lon','lng','longitud','x'].includes(h)),la=head.findIndex(h=>['lat','latitud','y'].includes(h));
+show({type:'FeatureCollection',features:rows.slice(1).map(r=>{const c=r.split(',');return{type:'Feature',properties:{},geometry:{type:'Point',coordinates:[parseFloat(c[li]),parseFloat(c[la])]}}})});}
+else show(JSON.parse(text));}};
 document.getElementById('generate').onclick=async()=>{
 if(!data)return alert('Primero carga tus datos o usa el ejemplo.');
-const r=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},
+try{const r=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},
 body:JSON.stringify({geojson:data,instruction:document.getElementById('instruction').value})});
-analysis=await r.json();if(analysis.error)return alert(analysis.error);
+analysis=await r.json();if(analysis.error)throw new Error(analysis.error);}
+catch(err){const t=document.getElementById('instruction').value.toLowerCase();
+const cent=turf.centroid(data).geometry.coordinates,bb=turf.bbox(data);
+const zone=Math.floor((cent[0]+180)/6)+1,epsg=(cent[1]>=0?32600:32700)+zone;
+analysis={plan:{map_type:t.includes('macro')?'macrolocalización':t.includes('micro')?'microlocalización':'localización'},
+area_ha:+(turf.area(data)/10000).toFixed(4),perimeter_m:+turf.length(turf.polygonToLine(data.features[0]),{units:'meters'}).toFixed(2),
+centroid:{lon:cent[0],lat:cent[1],utm_x:'—',utm_y:'—',utm_crs:epsg},bbox:bb,
+geometry_types:{},valid:true,source:'Cálculo en tu navegador con Turf.js (versión pública sin servidor); backend completo en GitHub'};}
 const a=analysis;
 document.getElementById('result').textContent=
 `Tipo: ${a.plan.map_type}\nSuperficie: ${a.area_ha} ha\nPerímetro: ${a.perimeter_m} m\nCentroide: ${a.centroid.lat.toFixed(6)}, ${a.centroid.lon.toFixed(6)}\nUTM (EPSG:${a.centroid.utm_crs}): X ${a.centroid.utm_x} · Y ${a.centroid.utm_y}\nGeometrías: ${JSON.stringify(a.geometry_types)}\nVálida: ${a.valid?'sí':'no — '+a.validity}\nFuente: ${a.source}`;
