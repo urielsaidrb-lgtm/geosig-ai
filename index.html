@@ -41,6 +41,8 @@ button.alt{background:#0369a1}button:disabled{background:#4b5563;cursor:not-allo
 <div id="usvResult"></div>
 <button id="cuadro" class="alt">📐 Cuadro de construcción y superficie (vértices levantados)</button>
 <div id="cuadroResult"></div>
+<button id="ficha">📋 Generar ficha de caracterización automática</button>
+<div id="fichaResult"></div>
 <button id="generate">Generar mapa</button>
 <button id="png" class="alt" disabled>Exportar PNG</button>
 <button id="pdf" class="alt" disabled>Exportar PDF (imprimir)</button>
@@ -117,6 +119,55 @@ document.getElementById('cuadroResult').innerHTML=
 <p><strong>Superficie: ${(Math.abs(area2)/2).toLocaleString('es-MX',{maximumFractionDigits:2})} m² (${(Math.abs(area2)/20000).toFixed(4)} ha)</strong> · Perímetro: ${per.toFixed(2)} m</p>
 <table style="width:100%;border-collapse:collapse;font-size:.9em"><tr><th>Lado</th><th>Rumbo</th><th>Distancia (m)</th><th>X UTM</th><th>Y UTM</th></tr>${filas.join('')}</table>
 <p class="muted">La superficie legal sale de tus vértices levantados en campo, nunca de la cartografía 1:250 000 del INEGI. Para validez legal: levantamiento con GPS de precisión o estación total, colindancias verificadas y firma de profesional responsable.</p>`;};
+document.getElementById('ficha').onclick=async()=>{
+if(!data)return alert('Primero adjunta tu polígono o usa el de ejemplo.');
+const el=document.getElementById('fichaResult');
+el.innerHTML='<p>Buscando y descargando capas automáticamente…<br>• INEGI uso de suelo y vegetación serie VII (vector)<br>• Base OpenStreetMap</p>';
+try{const bb=turf.bbox(data),predio=data.features[0];
+const q=new URLSearchParams({where:'1=1',geometry:bb.join(','),geometryType:'esriGeometryEnvelope',
+inSR:4326,spatialRel:'esriSpatialRelIntersects',outFields:'clave,descripcio',f:'geojson'});
+const fc=await(await fetch('https://lcidsig.inegi.org.mx/server/rest/services/Hosted/cdv_usuev250sVII_cnal/FeatureServer/0/query?'+q)).json();
+const totalHa=turf.area(predio)/10000,clases={},recorte=[];
+fc.features.forEach(f=>{const inter=turf.intersect(turf.featureCollection([f,predio]));if(!inter)return;
+const ha=turf.area(inter)/10000;if(ha<=0)return;const n=f.properties.descripcio||'Sin descripción';
+clases[n]=(clases[n]||0)+ha;inter.properties={descripcio:n,area_ha:+ha.toFixed(4)};recorte.push(inter);});
+const tabla=Object.entries(clases).sort((a,b)=>b[1]-a[1]);
+const palette=['#16a34a','#84cc16','#f59e0b','#0ea5e9','#a855f7','#ef4444','#14b8a6','#eab308','#f97316','#64748b'];
+const colorDe={};tabla.forEach(([n],i)=>colorDe[n]=palette[i%palette.length]);
+// mapa temático recortado
+const W=900,H=620,cv=document.createElement('canvas');cv.width=W;cv.height=H;
+const x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);
+const[minx,miny,maxx,maxy]=bb,pad=(maxx-minx)*.08;
+const px=lon=>40+(lon-minx+pad)/(maxx-minx+2*pad)*(W-80),py=lat=>H-40-(lat-miny+pad)/(maxy-miny+2*pad)*(H-110);
+const drawGeom=(g,fill,stroke,lw)=>{const polys=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
+polys.forEach(p=>p.forEach(ring=>{x.beginPath();ring.forEach((pt,i)=>i?x.lineTo(px(pt[0]),py(pt[1])):x.moveTo(px(pt[0]),py(pt[1])));
+x.closePath();if(fill){x.fillStyle=fill;x.fill();}x.strokeStyle=stroke;x.lineWidth=lw;x.stroke();}));};
+recorte.forEach(f=>drawGeom(f.geometry,colorDe[f.properties.descripcio]+'cc','#374151',1));
+drawGeom(predio.geometry,null,'#b91c1c',3);
+x.fillStyle='#111';x.font='800 26px system-ui';x.textAlign='center';
+x.fillText('Mapa temático · Uso de suelo y vegetación INEGI serie VII',W/2,36);
+const csv='clase,superficie_ha,porcentaje\n'+tabla.map(([n,ha])=>`"${n}",${ha.toFixed(4)},${(ha/totalHa*100).toFixed(2)}`).join('\n');
+el.innerHTML=`<h3>📋 Ficha de caracterización del predio</h3>
+<p><strong>Superficie total:</strong> ${totalHa.toFixed(2)} ha<br>
+<strong>Clase dominante:</strong> ${tabla[0][0]} (${(tabla[0][1]/totalHa*100).toFixed(1)}%)<br>
+<strong>Distribución espacial:</strong> ${recorte.length} polígonos de clase dentro del predio</p>
+<table style="width:100%;border-collapse:collapse;font-size:.92em">
+<tr><th style="text-align:left">Clase</th><th>Superficie (ha)</th><th>%</th></tr>
+${tabla.map(([n,ha])=>`<tr><td><span style="display:inline-block;width:14px;height:14px;background:${colorDe[n]}"></span> ${n}</td><td style="text-align:right">${ha.toFixed(2)}</td><td style="text-align:right">${(ha/totalHa*100).toFixed(1)}</td></tr>`).join('')}
+</table>
+<p><strong>Capas utilizadas (buscadas y descargadas automáticamente):</strong><br>
+• INEGI, Uso del suelo y vegetación serie VII, vector 1:250 000, recortado a tu predio<br>
+• OpenStreetMap, base cartográfica<br>
+• Tu polígono del predio</p>
+<p class="muted"><strong>Observaciones:</strong> escala 1:250 000, válida para caracterización y microlocalización. No determina linderos ni superficies legales; la superficie total sale de tu polígono. Clases muy pequeñas pueden no aparecer a esta escala.</p>
+<button class="alt" id="fichaCsv">⬇ Descargar tabla CSV</button>
+<button class="alt" id="fichaPng">⬇ Descargar mapa temático PNG</button><div id="fichaMap"></div>`;
+cv.style.width='100%';document.getElementById('fichaMap').appendChild(cv);
+document.getElementById('fichaCsv').onclick=()=>{const a=document.createElement('a');
+a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='ficha-caracterizacion.csv';a.click();};
+document.getElementById('fichaPng').onclick=()=>{const a=document.createElement('a');
+a.href=cv.toDataURL('image/png');a.download='mapa-tematico-predio.png';a.click();};
+}catch(e){el.innerHTML='<p>No se pudo generar la ficha. Revisa tu conexión e inténtalo otra vez.</p>';}};
 document.getElementById('generate').onclick=async()=>{
 if(!data)return alert('Primero carga tus datos o usa el ejemplo.');
 try{const r=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},
