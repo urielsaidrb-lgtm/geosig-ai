@@ -75,6 +75,25 @@ if(f.name.endsWith('.csv')){const rows=text.trim().split(/\n/);const head=rows[0
 const li=head.findIndex(h=>['lon','lng','longitud','x'].includes(h)),la=head.findIndex(h=>['lat','latitud','y'].includes(h));
 show({type:'FeatureCollection',features:rows.slice(1).map(r=>{const c=r.split(',');return{type:'Feature',properties:{},geometry:{type:'Point',coordinates:[parseFloat(c[li]),parseFloat(c[la])]}}})});}
 else show(JSON.parse(text));}};
+document.getElementById('usv').onclick=async()=>{
+if(!data)return alert('Primero adjunta tu polígono o usa el de ejemplo.');
+const el=document.getElementById('usvResult');el.innerHTML='<p>Consultando vector oficial del INEGI…</p>';
+try{const bb=turf.bbox(data);
+const q=new URLSearchParams({where:'1=1',geometry:bb.join(','),geometryType:'esriGeometryEnvelope',
+inSR:4326,spatialRel:'esriSpatialRelIntersects',outFields:'clave,descripcio',f:'geojson'});
+const r=await fetch('https://lcidsig.inegi.org.mx/server/rest/services/Hosted/cdv_usuev250sVII_cnal/FeatureServer/0/query?'+q);
+const fc=await r.json();const predio=data.features[0];const clases={},recorte=[];
+fc.features.forEach(f=>{const inter=turf.intersect(turf.featureCollection([f,predio]));
+if(!inter)return;const ha=turf.area(inter)/10000;if(ha<=0)return;
+const n=f.properties.descripcio||'Sin descripción';clases[n]=(clases[n]||0)+ha;
+inter.properties={descripcio:n,area_ha:+ha.toFixed(4)};recorte.push(inter);});
+if(map.getSource('usv')){map.removeLayer('usv');map.removeSource('usv');}
+map.addSource('usv',{type:'geojson',data:{type:'FeatureCollection',features:recorte}});
+map.addLayer({id:'usv',type:'fill',source:'usv',paint:{'fill-color':'#f59e0b','fill-opacity':.45,'fill-outline-color':'#92400e'}});
+el.innerHTML='<h3>Uso de suelo y vegetación INEGI serie VII (vector recortado)</h3><ul>'+
+Object.entries(clases).sort((a,b)=>b[1]-a[1]).map(([n,ha])=>`<li>${n}: <strong>${ha.toFixed(2)} ha</strong></li>`).join('')+
+'</ul><p class="muted">Fuente: INEGI, escala 1:250 000. Para caracterización, no para linderos.</p>';
+}catch(e){el.innerHTML='<p>No se pudo consultar el INEGI. Inténtalo otra vez.</p>';}};
 document.getElementById('generate').onclick=async()=>{
 if(!data)return alert('Primero carga tus datos o usa el ejemplo.');
 try{const r=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},
