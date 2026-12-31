@@ -182,6 +182,46 @@ def forest(data: ForestIn):
         "nota": "Volumen estimado con factor de forma configurable; no es volumen oficial sin ecuación alométrica validada para la especie y sitio.",
     }
 
+INEGI_USV = ("https://lcidsig.inegi.org.mx/server/rest/services/Hosted/"
+             "cdv_usuev250sVII_cnal/FeatureServer/0/query")
+
+@app.post("/api/inegi/usv")
+def inegi_usv(payload: dict):
+    """Uso de suelo y vegetación serie VII (INEGI) recortado al predio, en vector."""
+    import urllib.parse, urllib.request, json as _json
+    geom = features(payload["geojson"])[0]["geometry"]
+    poly = shape(geom)
+    minx, miny, maxx, maxy = poly.bounds
+    q = urllib.parse.urlencode({
+        "where": "1=1", "geometry": f"{minx},{miny},{maxx},{maxy}",
+        "geometryType": "esriGeometryEnvelope", "inSR": 4326,
+        "spatialRel": "esriSpatialRelIntersects",
+        "outFields": "clave,descripcio", "f": "geojson"})
+    with urllib.request.urlopen(f"{INEGI_USV}?{q}", timeout=60) as r:
+        data = _json.load(r)
+    zone = int((poly.centroid.x + 180) // 6) + 1
+    epsg = (32600 if poly.centroid.y >= 0 else 32700) + zone
+    to_utm = Transformer.from_crs(4326, epsg, always_xy=True).transform
+    predio_utm = shp_transform(to_utm, poly)
+    clases, recorte = {}, []
+    for f in data.get("features", []):
+        inter = shape(f["geometry"]).intersection(poly)
+        if inter.is_empty:
+            continue
+        ha = shp_transform(to_utm, inter).area / 10000
+        if ha <= 0:
+            continue
+        nombre = f["properties"].get("descripcio", "Sin descripción")
+        clases[nombre] = round(clases.get(nombre, 0) + ha, 4)
+        recorte.append({"type": "Feature", "geometry": mapping(inter),
+                        "properties": {"clave": f["properties"].get("clave"),
+                                       "descripcio": nombre, "area_ha": round(ha, 4)}})
+    return {"fuente": "INEGI, Uso del suelo y vegetación serie VII, escala 1:250 000 (vector)",
+            "area_predio_ha": round(predio_utm.area / 10000, 4),
+            "superficies_ha": dict(sorted(clases.items(), key=lambda kv: -kv[1])),
+            "geojson": {"type": "FeatureCollection", "features": recorte},
+            "nota": "Escala 1:250 000: válido para microlocalización y caracterización, no para linderos."}
+
 @app.get("/api/qgis/status")
 def qgis_status_endpoint():
     from backend.qgis.engine import qgis_status
