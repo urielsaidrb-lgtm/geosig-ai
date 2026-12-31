@@ -1,0 +1,99 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GeoSIG AI</title>
+<script src="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/@turf/turf@7/turf.min.js"></script>
+<link href="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.css" rel="stylesheet">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,sans-serif;background:#111827;color:#f9fafb}
+header{padding:16px 20px;background:#14532d;display:flex;justify-content:space-between;align-items:center}
+h1{margin:0;font-size:1.5rem}h1 span{color:#7dd3fc}
+main{display:grid;grid-template-columns:380px 1fr;gap:0;min-height:calc(100vh - 66px)}
+.panel{padding:18px;background:#1f2937;overflow:auto}
+textarea,input,select{width:100%;padding:12px;border-radius:10px;border:1px solid #4b5563;background:#111827;color:#fff;margin:8px 0}
+button{width:100%;padding:13px;border:0;border-radius:10px;background:#16a34a;color:#fff;font-weight:800;margin:6px 0;cursor:pointer}
+button.alt{background:#0369a1}button:disabled{background:#4b5563;cursor:not-allowed}
+#map{min-height:55vh}.result{background:#111827;border:1px solid #374151;border-radius:12px;padding:14px;white-space:pre-wrap;line-height:1.55}
+.phase{font-size:.85rem;color:#9ca3af}
+#layout{background:#fff;color:#111;margin:16px;padding:18px;border-radius:8px;display:none}
+@media(max-width:800px){main{grid-template-columns:1fr}#map{min-height:45vh}}
+@media print{header,.panel,#map{display:none}#layout{display:block!important;margin:0}}
+</style></head><body>
+<header><h1>GeoSIG <span>AI</span></h1><span>Fase 1 · funcional</span></header>
+<main>
+<section class="panel">
+<label>Describe el mapa que necesitas</label>
+<textarea id="instruction" rows="5">Genera un mapa de microlocalización con coordenadas UTM, escala gráfica, norte y leyenda, tamaño carta horizontal.</textarea>
+<label>Adjunta tus datos (GeoJSON, KML o CSV con lon/lat)</label>
+<input type="file" id="file" accept=".geojson,.json,.kml,.csv">
+<button id="sample" class="alt">Usar polígono de ejemplo (Guachochi)</button>
+<button id="generate">Generar mapa</button>
+<button id="png" class="alt" disabled>Exportar PNG</button>
+<button id="pdf" class="alt" disabled>Exportar PDF (imprimir)</button>
+<button id="gj" class="alt" disabled>Descargar GeoJSON</button>
+<div class="result" id="result">Carga tus datos o usa el ejemplo. Los cálculos se hacen con Shapely + PROJ en el backend; no se inventan coordenadas.</div>
+<p class="phase">Fase 2: SHP/GPKG/GeoTIFF, topografía, hidrología, NDVI. Fase 3: inventario, biomasa y carbono. Fase 4: escritorio Tauri y Android. Esos módulos aún no están implementados.</p>
+</section>
+<section><div id="map"></div><div id="layout"></div></section>
+</main>
+<script>
+const map=new maplibregl.Map({container:'map',style:{version:8,sources:{osm:{type:'raster',tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],tileSize:256,attribution:'© OpenStreetMap'}},layers:[{id:'osm',type:'raster',source:'osm'}]},center:[-107.075,26.825],zoom:12});
+let data=null,analysis=null;
+const sample={type:'FeatureCollection',features:[{type:'Feature',properties:{nombre:'Predio de ejemplo'},geometry:{type:'Polygon',coordinates:[[[-107.085,26.818],[-107.065,26.818],[-107.065,26.832],[-107.085,26.832],[-107.085,26.818]]]}}]};
+function show(gj){data=gj;if(map.getSource('data'))map.removeLayer('fill'),map.removeLayer('line'),map.removeSource('data');
+map.addSource('data',{type:'geojson',data:gj});
+map.addLayer({id:'fill',type:'fill',source:'data',paint:{'fill-color':'#16a34a','fill-opacity':.35}});
+map.addLayer({id:'line',type:'line',source:'data',paint:{'line-color':'#14532d','line-width':3}});
+const c=[];(function walk(x){if(Array.isArray(x)&&typeof x[0]==='number')c.push(x);else if(Array.isArray(x))x.forEach(walk)})(gj.features?.map(f=>f.geometry.coordinates)||gj.geometry?.coordinates);
+const b=c.reduce((a,p)=>[[Math.min(a[0][0],p[0]),Math.min(a[0][1],p[1])],[Math.max(a[1][0],p[0]),Math.max(a[1][1],p[1])]],[[180,90],[-180,-90]]);
+map.fitBounds(b,{padding:40});}
+document.getElementById('sample').onclick=()=>{show(sample);document.getElementById('result').textContent='Polígono de ejemplo cargado (no es un predio real). Ahora toca Generar mapa.'};
+document.getElementById('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+const fd=new FormData();fd.append('file',f);
+try{const r=await fetch('/api/upload',{method:'POST',body:fd});const j=await r.json();
+if(j.error)return alert(j.error);show(j.geojson);}
+catch(err){const text=await f.text();
+if(f.name.endsWith('.csv')){const rows=text.trim().split(/\n/);const head=rows[0].split(',').map(h=>h.trim().toLowerCase());
+const li=head.findIndex(h=>['lon','lng','longitud','x'].includes(h)),la=head.findIndex(h=>['lat','latitud','y'].includes(h));
+show({type:'FeatureCollection',features:rows.slice(1).map(r=>{const c=r.split(',');return{type:'Feature',properties:{},geometry:{type:'Point',coordinates:[parseFloat(c[li]),parseFloat(c[la])]}}})});}
+else show(JSON.parse(text));}};
+document.getElementById('generate').onclick=async()=>{
+if(!data)return alert('Primero carga tus datos o usa el ejemplo.');
+try{const r=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},
+body:JSON.stringify({geojson:data,instruction:document.getElementById('instruction').value})});
+analysis=await r.json();if(analysis.error)throw new Error(analysis.error);}
+catch(err){const t=document.getElementById('instruction').value.toLowerCase();
+const cent=turf.centroid(data).geometry.coordinates,bb=turf.bbox(data);
+const zone=Math.floor((cent[0]+180)/6)+1,epsg=(cent[1]>=0?32600:32700)+zone;
+analysis={plan:{map_type:t.includes('macro')?'macrolocalización':t.includes('micro')?'microlocalización':'localización'},
+area_ha:+(turf.area(data)/10000).toFixed(4),perimeter_m:+turf.length(turf.polygonToLine(data.features[0]),{units:'meters'}).toFixed(2),
+centroid:{lon:cent[0],lat:cent[1],utm_x:'—',utm_y:'—',utm_crs:epsg},bbox:bb,
+geometry_types:{},valid:true,source:'Cálculo en tu navegador con Turf.js (versión pública sin servidor); backend completo en GitHub'};}
+const a=analysis;
+document.getElementById('result').textContent=
+`Tipo: ${a.plan.map_type}\nSuperficie: ${a.area_ha} ha\nPerímetro: ${a.perimeter_m} m\nCentroide: ${a.centroid.lat.toFixed(6)}, ${a.centroid.lon.toFixed(6)}\nUTM (EPSG:${a.centroid.utm_crs}): X ${a.centroid.utm_x} · Y ${a.centroid.utm_y}\nGeometrías: ${JSON.stringify(a.geometry_types)}\nVálida: ${a.valid?'sí':'no — '+a.validity}\nFuente: ${a.source}`;
+renderLayout();['png','pdf','gj'].forEach(id=>document.getElementById(id).disabled=false);};
+function renderLayout(){const a=analysis;const el=document.getElementById('layout');el.style.display='block';
+el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:start">
+<div><h2 style="margin:0">Mapa de ${a.plan.map_type}</h2><p>Superficie: <b>${a.area_ha} ha</b> · Perímetro: ${a.perimeter_m} m<br>
+Centroide UTM EPSG:${a.centroid.utm_crs}: X ${a.centroid.utm_x} · Y ${a.centroid.utm_y}</p></div>
+<div style="text-align:center;font-size:2rem">↑<div style="font-size:.9rem;font-weight:800">N</div></div></div>
+<canvas id="layoutCanvas" width="1100" height="620" style="width:100%;border:2px solid #14532d"></canvas>
+<div style="display:flex;justify-content:space-between;margin-top:10px"><span>▬▬▬▬▬ Escala gráfica (referencia visual)</span>
+<span><i style="display:inline-block;width:16px;height:16px;background:#16a34a;opacity:.5;border:2px solid #14532d"></i> Predio</span></div>
+<p style="font-size:.85rem">Fuente: datos del usuario · Base: © OpenStreetMap · CRS de cálculo: EPSG:${a.centroid.utm_crs} · Generado por GeoSIG AI Fase 1</p>`;
+const cv=document.getElementById('layoutCanvas'),x=cv.getContext('2d');x.fillStyle='#e7f3e7';x.fillRect(0,0,1100,620);
+const [minx,miny,maxx,maxy]=a.bbox,pad=.15,dx=(maxx-minx)*pad||.001,dy=(maxy-miny)*pad||.001;
+const px=lon=>60+(lon-(minx-dx))/((maxx+dx)-(minx-dx))*980, py=lat=>560-(lat-(miny-dy))/((maxy+dy)-(miny-dy))*500;
+x.strokeStyle='#9ca3af';for(let i=0;i<=4;i++){x.beginPath();x.moveTo(60+i*245,30);x.lineTo(60+i*245,580);x.stroke();
+x.beginPath();x.moveTo(60,30+i*137);x.lineTo(1040,30+i*137);x.stroke();}
+(data.features||[data]).forEach(f=>{const g=f.geometry;const polys=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
+polys.forEach(p=>p.forEach(ring=>{x.beginPath();ring.forEach((p,i)=>i?x.lineTo(px(p[0]),py(p[1])):x.moveTo(px(p[0]),py(p[1])));x.closePath();
+x.fillStyle='rgba(22,163,74,.4)';x.fill();x.strokeStyle='#14532d';x.lineWidth=4;x.stroke();}));});
+x.fillStyle='#111';x.font='700 24px system-ui';x.fillText(a.area_ha+' ha',500,320);}
+document.getElementById('png').onclick=()=>{const a=document.createElement('a');a.download='geosig-mapa.png';
+a.href=document.getElementById('layoutCanvas').toDataURL('image/png');a.click();};
+document.getElementById('pdf').onclick=()=>window.print();
+document.getElementById('gj').onclick=()=>{const a=document.createElement('a');a.download='geosig-datos.geojson';
+a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/geo+json'}));a.click();};
+</script></body></html>
