@@ -24,7 +24,11 @@ button.alt{background:#0369a1}button:disabled{background:#4b5563;cursor:not-allo
 <header><h1>GeoSIG <span>AI</span></h1><span>Fase 1 · funcional</span></header>
 <main>
 <section class="panel">
-<label>Describe el mapa que necesitas</label>
+<label>1. Escribe el lugar. GeoSIG busca y descarga las capas solo.</label>
+<input type="text" id="lugar" value="Yerbitas, Guadalupe y Calvo, Chihuahua" style="width:100%;padding:14px;border-radius:10px;font-size:1.05em">
+<button id="buscarLugar">📍 Generar todo: mapa, capas INEGI y ficha</button>
+<div id="lugarResult"></div>
+<label>2. Describe el mapa que necesitas</label>
 <textarea id="instruction" rows="5">Genera un mapa de microlocalización con coordenadas UTM, escala gráfica, norte y leyenda, tamaño carta horizontal.</textarea>
 <label>Plantilla de mapa</label>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
@@ -36,10 +40,6 @@ button.alt{background:#0369a1}button:disabled{background:#4b5563;cursor:not-allo
 <label>Título del mapa y autor (para la composición)</label>
 <input type="text" id="tituloMapa" placeholder="Ej. Mapa de microlocalización de Las Yerbitas" style="width:100%;padding:12px;border-radius:10px;margin-bottom:8px">
 <input type="text" id="autorMapa" placeholder="Autor / responsable" style="width:100%;padding:12px;border-radius:10px">
-<label>O escribe solo el lugar y GeoSIG descarga todo</label>
-<input type="text" id="lugar" placeholder="Ej. Yerbitas, Guadalupe y Calvo, Chihuahua" style="width:100%;padding:12px;border-radius:10px">
-<button id="buscarLugar">📍 Buscar lugar y generar todo automáticamente</button>
-<div id="lugarResult"></div>
 <label>Opcional: adjunta tu polígono de predio (Shapefile en ZIP, GeoJSON, KML o CSV). Si solo escribes el lugar, no necesitas archivos.</label>
 <input type="file" id="file" accept=".zip,.geojson,.json,.kml,.csv">
 <label>Capas oficiales INEGI (WMS)</label>
@@ -51,7 +51,6 @@ button.alt{background:#0369a1}button:disabled{background:#4b5563;cursor:not-allo
 <label><input type="checkbox" value="RNC" style="width:auto"> Red nacional de caminos</label>
 <label><input type="checkbox" value="c103" style="width:auto"> Localidades rurales</label>
 </div>
-<button id="sample" class="alt">Usar polígono de ejemplo (Guachochi)</button>
 <button id="usv" class="alt">🌲 Uso de suelo INEGI en mi predio (vector)</button>
 <div id="usvResult"></div>
 <button id="cuadro" class="alt">📐 Cuadro de construcción y superficie (vértices levantados)</button>
@@ -97,7 +96,6 @@ if(cb.checked){map.addSource(id,{type:'raster',tiles:[
 '&STYLES=&FORMAT=image/png&TRANSPARENT=true&SRS=EPSG:3857&WIDTH=256&HEIGHT=256&BBOX={bbox-epsg-3857}'],
 tileSize:256,attribution:'INEGI'});map.addLayer({id,type:'raster',source:id,paint:{'raster-opacity':.75}});}
 else if(map.getLayer(id)){map.removeLayer(id);map.removeSource(id);}});
-document.getElementById('sample').onclick=()=>{show(sample);document.getElementById('result').textContent='Polígono de ejemplo cargado (no es un predio real). Ahora toca Generar mapa.'};
 document.getElementById('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
 const fd=new FormData();fd.append('file',f);
 try{const r=await fetch('/api/upload',{method:'POST',body:fd});const j=await r.json();
@@ -292,7 +290,7 @@ area.properties={nombre:lugar.display_name,tipo:'Área de estudio de 1 km alrede
 show({type:'FeatureCollection',features:[area]});
 el.innerHTML=`<p>📍 <strong>${lugar.display_name}</strong><br>Coordenadas: ${lat.toFixed(6)}, ${lon.toFixed(6)}<br>
 Área de estudio: círculo de 1 km alrededor de la localidad. No es un lindero de predio; para tu predio adjunta tu polígono.</p>`;
-document.getElementById('ficha').click();
+document.getElementById('ficha').click();document.getElementById('fichaResult').scrollIntoView({behavior:'smooth'});
 }catch(e){el.innerHTML='<p>No se pudo buscar el lugar. Revisa tu conexión.</p>';}};
 document.getElementById('bufferBtn').onclick=()=>{
 if(!data)return alert('Primero carga un polígono o busca un lugar.');
