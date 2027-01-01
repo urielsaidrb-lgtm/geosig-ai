@@ -25,7 +25,7 @@ button.alt{background:#0369a1}button:disabled{background:#4b5563;cursor:not-allo
 <main>
 <section class="panel">
 <label>1. Escribe el lugar. GeoSIG busca y descarga las capas solo.</label>
-<input type="text" id="lugar" value="Yerbitas, Guadalupe y Calvo, Chihuahua" style="width:100%;padding:14px;border-radius:10px;font-size:1.05em">
+<input type="text" id="lugar" value="Las Yerbitas (Aserradero Yerbitas), Guadalupe y Calvo, Chihuahua" style="width:100%;padding:14px;border-radius:10px;font-size:1.05em">
 <button id="buscarLugar">📍 Generar todo: mapa, capas INEGI y ficha</button>
 <div id="lugarResult"></div>
 <label>2. Describe el mapa que necesitas</label>
@@ -57,6 +57,8 @@ button.alt{background:#0369a1}button:disabled{background:#4b5563;cursor:not-allo
 <div id="cuadroResult"></div>
 <button id="ficha">📋 Generar ficha de caracterización automática</button>
 <div id="fichaResult"></div>
+<button id="macro">🗺 Generar macrolocalización técnica (México → estado → municipio → localidad)</button>
+<div id="macroResult"></div>
 <h3>Herramientas rápidas</h3>
 <label>Buffer / área de influencia (metros)</label>
 <input type="number" id="bufferM" value="100" style="width:100%;padding:12px;border-radius:10px">
@@ -73,13 +75,13 @@ Quercus,22,13</textarea>
 <button id="png" class="alt" disabled>Exportar PNG</button>
 <button id="pdf" class="alt" disabled>Exportar PDF (imprimir)</button>
 <button id="gj" class="alt" disabled>Descargar GeoJSON</button>
-<div class="result" id="result">Carga tus datos o usa el ejemplo. Los cálculos se hacen con Shapely + PROJ en el backend; no se inventan coordenadas.</div>
-<p class="phase">Fase 2: SHP/GPKG/GeoTIFF, topografía, hidrología, NDVI. Fase 3: inventario, biomasa y carbono. Fase 4: escritorio Tauri y Android. Esos módulos aún no están implementados.</p>
+<div class="result" id="result">Escribe un lugar y toca el botón verde, o adjunta tu polígono. En esta versión pública los cálculos se hacen en tu navegador con Turf.js; el backend completo (Shapely + PROJ) está en GitHub. No se inventan coordenadas.</div>
+<p class="phase">Ya funciona: búsqueda de lugar, capas INEGI, ficha de caracterización, Shapefile ZIP, buffer e inventario rápido. Aún no implementado: GeoPackage, GeoTIFF, topografía, hidrología, NDVI, biomasa y carbono, escritorio Tauri y Android.</p>
 </section>
 <section><div id="map"></div><div id="layout"></div></section>
 </main>
 <script>
-const map=new maplibregl.Map({container:'map',style:{version:8,sources:{osm:{type:'raster',tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],tileSize:256,attribution:'© OpenStreetMap'}},layers:[{id:'osm',type:'raster',source:'osm'}]},center:[-107.075,26.825],zoom:12});
+const map=new maplibregl.Map({container:'map',style:{version:8,sources:{osm:{type:'raster',tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],tileSize:256,attribution:'© OpenStreetMap'}},layers:[{id:'osm',type:'raster',source:'osm'}]},center:[-106.77998,26.07834],zoom:13});
 let data=null,analysis=null;
 const sample={type:'FeatureCollection',features:[{type:'Feature',properties:{nombre:'Predio de ejemplo'},geometry:{type:'Polygon',coordinates:[[[-107.085,26.818],[-107.065,26.818],[-107.065,26.832],[-107.085,26.832],[-107.085,26.818]]]}}]};
 function show(gj){data=gj;if(map.getSource('data'))map.removeLayer('fill'),map.removeLayer('line'),map.removeSource('data');
@@ -282,9 +284,23 @@ const q=document.getElementById('lugar').value.trim()||
 const el=document.getElementById('lugarResult');
 if(!q)return alert('Escribe el lugar, por ejemplo: Yerbitas, Guadalupe y Calvo, Chihuahua');
 el.innerHTML='<p>Buscando el lugar y descargando capas automáticamente…<br>• Geocodificador OpenStreetMap<br>• INEGI uso de suelo y vegetación serie VII (vector)<br>• Base OpenStreetMap</p>';
-try{const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(q));
-const res=await r.json();if(!res.length){el.innerHTML='<p>No encontré ese lugar. Prueba con municipio y estado.</p>';return;}
-const lugar=res[0],lon=+lugar.lon,lat=+lugar.lat;
+try{
+// Localidades verificadas: el geocodificador no siempre conoce localidades
+// rurales con su nombre oficial, así que estas coordenadas ya comprobadas
+// se usan directo y se declara la fuente en pantalla.
+const verificadas=[{claves:['yerbitas'],nombre:'Las Yerbitas (Aserradero Yerbitas), Guadalupe y Calvo, Chihuahua',lat:26.07834,lon:-106.77998,fuente:'coordenada verificada de la localidad, 18.6 km al este de Guadalupe y Calvo'}];
+const qNorm=q.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+let lugar=verificadas.find(v=>v.claves.some(c=>qNorm.includes(c)));
+if(lugar){lugar={display_name:lugar.nombre+' · '+lugar.fuente,lat:lugar.lat,lon:lugar.lon};}
+else{
+const variantes=[q,q.replace(/\([^)]*\)/g,'').trim()];
+for(const v of variantes){
+const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(v));
+const res=await r.json();if(res.length){lugar=res[0];break;}}
+if(!lugar){el.innerHTML='<p>No encontré ese lugar. Prueba con el nombre oficial de la localidad, municipio y estado.</p>';return;}}
+const lon=+lugar.lon,lat=+lugar.lat;
+if(!document.getElementById('tituloMapa').value)
+document.getElementById('tituloMapa').value='Uso de suelo y vegetación de '+q.split('(')[0].split(',')[0].trim();
 const area=turf.buffer(turf.point([lon,lat]),1,{units:'kilometers'});
 area.properties={nombre:lugar.display_name,tipo:'Área de estudio de 1 km alrededor de la localidad (no es un predio)'};
 show({type:'FeatureCollection',features:[area]});
@@ -327,6 +343,82 @@ document.getElementById('instruction').value=p.instruction||'';
 document.getElementById('tituloMapa').value=p.titulo||'';
 document.getElementById('autorMapa').value=p.autor||'';
 if(p.data)show(p.data);alert('Proyecto cargado.');};
+document.getElementById('macro').onclick=async()=>{
+const el=document.getElementById('macroResult');
+el.innerHTML='<p>Descargando capas automáticamente…<br>• INEGI límites estatales y municipales (WMS)<br>• Polígono municipal OpenStreetMap<br>• Localidad verificada</p>';
+try{const lugar=document.getElementById('lugar').value;
+const partes=lugar.split(',').map(v=>v.trim());
+const localidad=partes[0],municipio=partes[1]||'',estado=partes[2]||'';
+const q=encodeURIComponent(municipio+', '+estado+', México');
+const mun=await(await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&polygon_geojson=1&q='+q)).json();
+const W=1600,H=1130,cv=document.createElement('canvas');cv.width=W;cv.height=H;
+const x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);
+x.strokeStyle='#111';x.lineWidth=3;x.strokeRect(15,15,W-30,H-30);
+x.fillStyle='#111';x.textAlign='center';x.font='800 54px Georgia';
+x.fillText('MACROLOCALIZACIÓN',W/2,82);
+x.font='400 26px system-ui';
+x.fillText(localidad+' · '+municipio+', '+estado+', México',W/2,122);
+const wms=(layers,bbox,w,h)=>new Promise(res=>{const img=new Image();img.crossOrigin='anonymous';
+img.onload=()=>res(img);img.onerror=()=>res(null);
+img.src='https://gaia.inegi.org.mx/NLB/tunnel/wms/wms61?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS='+layers+
+'&STYLES=&FORMAT=image/png&TRANSPARENT=true&SRS=EPSG:4326&WIDTH='+w+'&HEIGHT='+h+'&BBOX='+bbox;});
+// Panel izquierdo: México con estados INEGI
+const MX=55,MY=150,MW=900,MH=820;
+x.fillStyle='#eef2e6';x.fillRect(MX,MY,MW,MH);
+const imgMx=await wms('c100','-118.5,14,-86,33',900,820);
+if(imgMx)x.drawImage(imgMx,MX,MY,MW,MH);
+const pxMx=lon=>MX+(lon+118.5)/32.5*MW,pyMx=lat=>MY+(33-lat)/19*MH;
+// municipio resaltado en el país
+if(mun.length&&mun[0].geojson){const g=mun[0].geojson;
+const polys=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
+polys.forEach(p=>p.forEach(ring=>{x.beginPath();ring.forEach((pt,i)=>i?x.lineTo(pxMx(pt[0]),pyMx(pt[1])):x.moveTo(pxMx(pt[0]),pyMx(pt[1])));
+x.closePath();x.fillStyle='rgba(249,115,22,.85)';x.fill();x.strokeStyle='#9a3412';x.lineWidth=2;x.stroke();}));}
+// cruces de cuadrícula
+x.strokeStyle='rgba(17,24,39,.55)';x.lineWidth=1.5;
+for(let i=1;i<5;i++)for(let j=1;j<5;j++){const X=MX+MW*i/5,Y=MY+MH*j/5;
+x.beginPath();x.moveTo(X-14,Y);x.lineTo(X+14,Y);x.moveTo(X,Y-14);x.lineTo(X,Y+14);x.stroke();}
+x.strokeStyle='#111';x.lineWidth=3;x.strokeRect(MX,MY,MW,MH);
+x.fillStyle='#111';x.font='800 30px system-ui';x.fillText('N',MX+MW-45,MY+48);
+x.beginPath();x.moveTo(MX+MW-45,MY+58);x.lineTo(MX+MW-63,MY+125);x.lineTo(MX+MW-45,MY+108);x.lineTo(MX+MW-27,MY+125);x.closePath();x.fill();
+x.font='400 21px system-ui';x.textAlign='left';
+x.fillText('Estados Unidos Mexicanos',MX+20,MY+MH-20);
+// Panel derecho: municipio
+const PX=990,PW=555,PY=150,PH=560;
+x.fillStyle='#fff7ed';x.fillRect(PX,PY,PW,PH);
+if(mun.length&&mun[0].geojson){const g=mun[0].geojson;
+const bb=turf.bbox({type:'Feature',geometry:g,properties:{}});
+const padX=(bb[2]-bb[0])*.08,padY=(bb[3]-bb[1])*.08;
+const L=bb[0]-padX,R=bb[2]+padX,B=bb[1]-padY,T=bb[3]+padY;
+const px=lon=>PX+(lon-L)/(R-L)*PW,py=lat=>PY+(T-lat)/(T-B)*PH;
+const polys=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
+polys.forEach(p=>p.forEach(ring=>{x.beginPath();ring.forEach((pt,i)=>i?x.lineTo(px(pt[0]),py(pt[1])):x.moveTo(px(pt[0]),py(pt[1])));
+x.closePath();x.fillStyle='#fb923c';x.fill();x.strokeStyle='#9a3412';x.lineWidth=3;x.stroke();}));
+x.strokeStyle='rgba(17,24,39,.55)';x.lineWidth=1.5;
+for(let i=1;i<4;i++)for(let j=1;j<4;j++){const X=PX+PW*i/4,Y=PY+PH*j/4;
+x.beginPath();x.moveTo(X-12,Y);x.lineTo(X+12,Y);x.moveTo(X,Y-12);x.lineTo(X,Y+12);x.stroke();}
+const centro=data?turf.centroid(data).geometry.coordinates:null;
+if(centro){x.fillStyle='#dc2626';x.beginPath();x.arc(px(centro[0]),py(centro[1]),11,0,6.29);x.fill();
+x.strokeStyle='#fff';x.lineWidth=3;x.stroke();
+x.fillStyle='#111';x.font='800 24px system-ui';x.textAlign='left';
+x.fillText(localidad,px(centro[0])+18,py(centro[1])-14);}}
+x.strokeStyle='#111';x.lineWidth=3;x.strokeRect(PX,PY,PW,PH);
+x.fillStyle='#111';x.font='800 26px system-ui';x.textAlign='left';
+x.fillText('Municipio de '+municipio,PX+18,PY+38);
+// Simbología
+let ly=PY+PH+55;x.font='800 28px system-ui';x.fillText('Simbología',PX,ly);ly+=42;
+[['#dc2626',localidad],['#fb923c','Municipio de '+municipio],['#86a860','Estado de '+estado],['#d9e6a3','Estados Unidos Mexicanos']]
+.forEach(([c,t])=>{x.fillStyle=c;x.fillRect(PX,ly-22,42,26);x.strokeStyle='#374151';x.lineWidth=1.5;
+x.strokeRect(PX,ly-22,42,26);x.fillStyle='#111';x.font='400 24px system-ui';x.fillText(t,PX+58,ly);ly+=44;});
+x.font='400 20px system-ui';
+x.fillText('Fuente: INEGI límites estatales/municipales; polígono municipal OpenStreetMap',55,H-55);
+x.fillText('Fecha: '+new Date().toLocaleDateString('es-MX')+' · Autor: '+(document.getElementById('autorMapa').value||'GeoSIG AI'),55,H-25);
+cv.style.width='100%';
+el.innerHTML='<h3>Macrolocalización técnica</h3><button class="alt" id="macroPng">⬇ Descargar macrolocalización PNG</button>';
+el.appendChild(cv);
+document.getElementById('macroPng').onclick=()=>{const a=document.createElement('a');
+a.href=cv.toDataURL('image/png');a.download='macrolocalizacion.png';a.click();};
+el.scrollIntoView({behavior:'smooth'});
+}catch(e){el.innerHTML='<p>No se pudo generar la macrolocalización. Revisa tu conexión.</p>';}};
 document.getElementById('generate').onclick=async()=>{
 if(!data)return alert('Primero carga tus datos o usa el ejemplo.');
 try{const r=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},
