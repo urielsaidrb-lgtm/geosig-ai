@@ -78,10 +78,32 @@ Quercus,22,13</textarea>
 <div class="result" id="result">Escribe un lugar y toca el botón verde, o adjunta tu polígono. En esta versión pública los cálculos se hacen en tu navegador con Turf.js; el backend completo (Shapely + PROJ) está en GitHub. No se inventan coordenadas.</div>
 <p class="phase">Ya funciona: búsqueda de lugar, capas INEGI, ficha de caracterización, Shapefile ZIP, buffer e inventario rápido. Aún no implementado: GeoPackage, GeoTIFF, topografía, hidrología, NDVI, biomasa y carbono, escritorio Tauri y Android.</p>
 </section>
-<section><div id="map"></div><div id="layout"></div></section>
+<section><label>Mapa base (XYZ Tiles, como QuickMapServices/HCMGIS)</label>
+<select id="basemap" style="width:100%;padding:12px;border-radius:10px;margin:8px 0">
+<option value="osm">OpenStreetMap</option>
+<option value="carto">CARTO Positron (claro, para imprimir)</option>
+<option value="cartoDark">CARTO Dark Matter</option>
+<option value="esriSat">Esri World Imagery (satélite)</option>
+<option value="esriTopo">Esri World Topo</option>
+<option value="opentopo">OpenTopoMap (relieve)</option>
+</select><div id="map"></div><div id="layout"></div></section>
 </main>
 <script>
 const map=new maplibregl.Map({container:'map',style:{version:8,sources:{osm:{type:'raster',tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],tileSize:256,attribution:'© OpenStreetMap'}},layers:[{id:'osm',type:'raster',source:'osm'}]},center:[-106.77998,26.07834],zoom:13});
+const BASEMAPS={osm:['https://tile.openstreetmap.org/{z}/{x}/{y}.png','© OpenStreetMap'],
+carto:['https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png','© OpenStreetMap © CARTO'],
+cartoDark:['https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png','© OpenStreetMap © CARTO'],
+esriSat:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}','Esri World Imagery'],
+esriTopo:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}','Esri World Topo'],
+opentopo:['https://tile.opentopomap.org/{z}/{x}/{y}.png','© OpenTopoMap (CC-BY-SA)']};
+document.getElementById('basemap').onchange=e=>{
+const[url,attr]=BASEMAPS[e.target.value];
+if(map.getLayer('osm'))map.removeLayer('osm');
+if(map.getSource('osm'))map.removeSource('osm');
+map.addSource('osm',{type:'raster',tiles:[url],tileSize:256,attribution:attr});
+const first=map.getStyle().layers.find(l=>l.id!=='osm');
+map.addLayer({id:'osm',type:'raster',source:'osm'},first?first.id:undefined);
+};
 let data=null,analysis=null;
 const sample={type:'FeatureCollection',features:[{type:'Feature',properties:{nombre:'Predio de ejemplo'},geometry:{type:'Polygon',coordinates:[[[-107.085,26.818],[-107.065,26.818],[-107.065,26.832],[-107.085,26.832],[-107.085,26.818]]]}}]};
 function show(gj){data=gj;if(map.getSource('data'))map.removeLayer('fill'),map.removeLayer('line'),map.removeSource('data');
@@ -413,8 +435,11 @@ x.font='400 20px system-ui';
 x.fillText('Fuente: INEGI límites estatales/municipales; polígono municipal OpenStreetMap',55,H-55);
 x.fillText('Fecha: '+new Date().toLocaleDateString('es-MX')+' · Autor: '+(document.getElementById('autorMapa').value||'GeoSIG AI'),55,H-25);
 cv.style.width='100%';
-el.innerHTML='<h3>Macrolocalización técnica</h3><button class="alt" id="macroPng">⬇ Descargar macrolocalización PNG</button>';
+el.innerHTML='<h3>Macrolocalización técnica</h3><button class="alt" id="macroPng">⬇ Descargar PNG</button><button class="alt" id="macroSvg">⬇ Descargar SVG</button><button class="alt" onclick="window.print()">⬇ PDF (imprimir)</button>';
 el.appendChild(cv);
+document.getElementById('macroSvg').onclick=()=>{const svg='<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1130"><image width="1600" height="1130" href="'+cv.toDataURL('image/png')+'"/></svg>';
+const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));
+a.download='macrolocalizacion.svg';a.click();};
 document.getElementById('macroPng').onclick=()=>{const a=document.createElement('a');
 a.href=cv.toDataURL('image/png');a.download='macrolocalizacion.png';a.click();};
 el.scrollIntoView({behavior:'smooth'});
