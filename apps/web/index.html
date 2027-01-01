@@ -69,6 +69,9 @@ Pinus,28,19
 Quercus,22,13</textarea>
 <button class="alt" id="inventarioBtn">Calcular inventario (densidad, área basal, volumen, diversidad)</button>
 <div id="herramientasResult"></div>
+<section id="proyectos"><h2>📁 Proyectos</h2>
+<p>Tus mapas y lugares guardados en este dispositivo.</p>
+<div id="listaProyectos"></div></section>
 <button class="alt" id="guardarProyecto">💾 Guardar proyecto en este dispositivo</button>
 <button class="alt" id="cargarProyecto">📂 Cargar proyecto guardado</button>
 <button id="generate">Generar mapa</button>
@@ -353,11 +356,36 @@ document.getElementById('herramientasResult').innerHTML=
 <li>Volumen estimado: ${vol.toFixed(2)} m³ (${(vol/areaHa).toFixed(2)} m³/ha), factor de forma 0.5</li>
 <li>Riqueza: ${Object.keys(esp).length} especies · Shannon: ${shannon.toFixed(3)} · Simpson: ${simpson.toFixed(3)}</li></ul>
 <p class="muted">Volumen estimado con factor de forma configurable; para uso oficial se requiere ecuación alométrica validada por especie y sitio.</p>`;};
+function pintarProyectos(){
+const lista=JSON.parse(localStorage.getItem('geosig-proyectos')||'[]');
+const el=document.getElementById('listaProyectos');
+if(!lista.length){el.innerHTML='<p>Aún no hay proyectos. Genera un mapa y toca Guardar proyecto.</p>';return;}
+el.innerHTML=lista.map((p,i)=>'<div style="border:1px solid #d1d5db;border-radius:10px;padding:12px;margin:8px 0">'+
+'<b>'+p.lugar+'</b><br><small>'+p.fecha+' · Base: '+p.basemap+'</small><br>'+
+'<button class="alt" onclick="abrirProyecto('+i+')">Abrir</button> '+
+'<button class="alt" onclick="borrarProyecto('+i+')">Borrar</button></div>').join('');}
+window.abrirProyecto=i=>{const lista=JSON.parse(localStorage.getItem('geosig-proyectos')||'[]');
+const p=lista[i];if(!p)return;
+document.getElementById('lugar').value=p.lugar;
+document.getElementById('tituloMapa').value=p.titulo||'';
+document.getElementById('autorMapa').value=p.autor||'';
+const b=document.getElementById('basemap');b.value=p.basemap||'osm';b.dispatchEvent(new Event('change'));
+window.scrollTo({top:0,behavior:'smooth'});};
+window.borrarProyecto=i=>{const lista=JSON.parse(localStorage.getItem('geosig-proyectos')||'[]');
+lista.splice(i,1);localStorage.setItem('geosig-proyectos',JSON.stringify(lista));pintarProyectos();};
+pintarProyectos();
 document.getElementById('guardarProyecto').onclick=()=>{
 localStorage.setItem('geosig-proyecto',JSON.stringify({data,
 instruction:document.getElementById('instruction').value,
 titulo:document.getElementById('tituloMapa').value,autor:document.getElementById('autorMapa').value}));
-alert('Proyecto guardado en este dispositivo.');};
+const lista=JSON.parse(localStorage.getItem('geosig-proyectos')||'[]');
+lista.unshift({lugar:document.getElementById('lugar').value,
+titulo:document.getElementById('tituloMapa').value,
+autor:document.getElementById('autorMapa').value,
+basemap:document.getElementById('basemap').value,
+fecha:new Date().toLocaleString('es-MX')});
+localStorage.setItem('geosig-proyectos',JSON.stringify(lista));pintarProyectos();
+alert('Proyecto guardado en Proyectos.');};
 document.getElementById('cargarProyecto').onclick=()=>{
 const p=JSON.parse(localStorage.getItem('geosig-proyecto')||'null');
 if(!p)return alert('No hay proyecto guardado.');
