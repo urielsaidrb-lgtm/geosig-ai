@@ -161,18 +161,88 @@ clases[n]=(clases[n]||0)+ha;inter.properties={descripcio:n,area_ha:+ha.toFixed(4
 const tabla=Object.entries(clases).sort((a,b)=>b[1]-a[1]);
 const palette=['#16a34a','#84cc16','#f59e0b','#0ea5e9','#a855f7','#ef4444','#14b8a6','#eab308','#f97316','#64748b'];
 const colorDe={};tabla.forEach(([n],i)=>colorDe[n]=palette[i%palette.length]);
-// mapa temático recortado
-const W=900,H=620,cv=document.createElement('canvas');cv.width=W;cv.height=H;
-const x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);
-const[minx,miny,maxx,maxy]=bb,pad=(maxx-minx)*.08;
-const px=lon=>40+(lon-minx+pad)/(maxx-minx+2*pad)*(W-80),py=lat=>H-40-(lat-miny+pad)/(maxy-miny+2*pad)*(H-110);
+// composición cartográfica profesional tipo QGIS
+const W=1600,H=1130,cv=document.createElement('canvas');cv.width=W;cv.height=H;
+const x=cv.getContext('2d');x.fillStyle='#f3f4f1';x.fillRect(0,0,W,H);
+x.strokeStyle='#111';x.lineWidth=3;x.strokeRect(15,15,W-30,H-30);
+const MX=55,MY=55,MW=1080,MH=950;
+const[minx,miny,maxx,maxy]=bb,padx=(maxx-minx)*.25,pady=(maxy-miny)*.25;
+let L=minx-padx,R=maxx+padx,B=miny-pady,T=maxy+pady;
+const cosLat=Math.cos((miny+maxy)/2*Math.PI/180),need=(T-B)*MW/MH/cosLat;
+if(R-L<need){const c=(L+R)/2;L=c-need/2;R=c+need/2;}
+else{const nl=(R-L)*cosLat*MH/MW,c=(B+T)/2;B=c-nl/2;T=c+nl/2;}
+const px=lon=>MX+(lon-L)/(R-L)*MW,py=lat=>MY+(T-lat)/(T-B)*MH;
+x.fillStyle='#e8e8e3';x.fillRect(MX,MY,MW,MH);
+// base OSM tenue
+const zoom=Math.max(5,Math.min(16,Math.floor(Math.log2(360/(R-L)))+1)),n=2**zoom;
+const tx0=Math.floor((L+180)/360*n),tx1=Math.floor((R+180)/360*n);
+const tyOf=lat=>Math.floor((1-Math.log(Math.tan(lat*Math.PI/180)+1/Math.cos(lat*Math.PI/180))/Math.PI)/2*n);
+const ty0=tyOf(T),ty1=tyOf(B),lonTx=tx=>tx/n*360-180,latTy=ty=>Math.atan(Math.sinh(Math.PI*(1-2*ty/n)))*180/Math.PI;
+x.save();x.beginPath();x.rect(MX,MY,MW,MH);x.clip();x.globalAlpha=.55;
+await Promise.allSettled(Array.from({length:(tx1-tx0+1)*(ty1-ty0+1)},(_,i)=>{
+const tx=tx0+i%(tx1-tx0+1),ty=ty0+Math.floor(i/(tx1-tx0+1));
+return new Promise(res=>{const img=new Image();img.crossOrigin='anonymous';
+img.onload=()=>{x.drawImage(img,px(lonTx(tx)),py(latTy(ty)),px(lonTx(tx+1))-px(lonTx(tx)),py(latTy(ty+1))-py(latTy(ty)));res();};
+img.onerror=res;img.src=`https://tile.openstreetmap.org/${zoom}/${tx}/${ty}.png`;});}));
+x.globalAlpha=1;
 const drawGeom=(g,fill,stroke,lw)=>{const polys=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
 polys.forEach(p=>p.forEach(ring=>{x.beginPath();ring.forEach((pt,i)=>i?x.lineTo(px(pt[0]),py(pt[1])):x.moveTo(px(pt[0]),py(pt[1])));
 x.closePath();if(fill){x.fillStyle=fill;x.fill();}x.strokeStyle=stroke;x.lineWidth=lw;x.stroke();}));};
-recorte.forEach(f=>drawGeom(f.geometry,colorDe[f.properties.descripcio]+'cc','#374151',1));
-drawGeom(predio.geometry,null,'#b91c1c',3);
-x.fillStyle='#111';x.font='800 26px system-ui';x.textAlign='center';
-x.fillText('Mapa temático · Uso de suelo y vegetación INEGI serie VII',W/2,36);
+recorte.forEach(f=>drawGeom(f.geometry,colorDe[f.properties.descripcio]+'d9','#4b5563',1));
+drawGeom(predio.geometry,null,'#b91c1c',4);
+x.restore();
+// cuadrícula y coordenadas
+x.strokeStyle='rgba(17,24,39,.5)';x.lineWidth=1;x.fillStyle='#111';x.font='19px system-ui';
+for(let i=0;i<=4;i++){const lon=L+(R-L)*i/4,X=px(lon);x.beginPath();x.moveTo(X,MY);x.lineTo(X,MY+MH);x.stroke();
+x.textAlign='center';x.fillText(lon.toFixed(4)+'°',X,MY+MH+30);}
+for(let i=0;i<=4;i++){const lat=B+(T-B)*i/4,Y=py(lat);x.beginPath();x.moveTo(MX,Y);x.lineTo(MX+MW,Y);x.stroke();
+x.save();x.translate(MX-14,Y);x.rotate(-Math.PI/2);x.textAlign='center';x.fillText(lat.toFixed(4)+'°',0,0);x.restore();}
+x.strokeStyle='#111';x.lineWidth=3;x.strokeRect(MX,MY,MW,MH);
+// norte
+x.fillStyle='#111';x.textAlign='center';x.font='800 36px system-ui';x.fillText('N',MX+MW-45,MY+52);
+x.beginPath();x.moveTo(MX+MW-45,MY+62);x.lineTo(MX+MW-65,MY+135);x.lineTo(MX+MW-45,MY+115);x.lineTo(MX+MW-25,MY+135);x.closePath();x.fill();
+// escala gráfica y numérica
+const mPerPx=111320*cosLat*(R-L)/MW,target=220*mPerPx,pow=10**Math.floor(Math.log10(target));
+const nice=[1,2,5,10].map(v=>v*pow).sort((a,b)=>Math.abs(a-target)-Math.abs(b-target))[0],barPx=nice/mPerPx;
+const sx=MX+MW-barPx-45,sy=MY+MH-55;
+for(let i=0;i<4;i++){x.fillStyle=i%2?'#fff':'#111';x.fillRect(sx+i*barPx/4,sy,barPx/4,15);
+x.strokeStyle='#111';x.lineWidth=1.5;x.strokeRect(sx+i*barPx/4,sy,barPx/4,15);}
+x.fillStyle='#111';x.font='20px system-ui';x.fillText('0',sx,sy-10);
+x.fillText(nice>=1000?(nice/1000)+' km':nice+' m',sx+barPx,sy-10);
+x.fillText('1:'+Math.round(mPerPx*96/0.0254).toLocaleString('es-MX'),sx+barPx/2,sy+42);
+// panel derecho tipo QGIS
+const PX=1170,PW=375;x.textAlign='left';x.fillStyle='#111';
+x.font='800 27px Georgia';
+const titulo=document.getElementById('tituloMapa').value||'Uso de suelo y vegetación';
+titulo.split(' ').reduce((lines,w)=>{const last=lines[lines.length-1];
+if((last+' '+w).length>24)lines.push(w);else lines[lines.length-1]=last?last+' '+w:w;return lines;},[''])
+.forEach((l,i)=>x.fillText(l,PX,80+i*34));
+x.font='800 24px system-ui';x.fillText('Simbología',PX,215);
+x.font='400 20px system-ui';let ly=250;
+tabla.forEach(([nombre,ha])=>{x.fillStyle=colorDe[nombre];x.fillRect(PX,ly-18,34,22);
+x.strokeStyle='#374151';x.lineWidth=1;x.strokeRect(PX,ly-18,34,22);x.fillStyle='#111';
+const txt=nombre.length>30?nombre.slice(0,30)+'…':nombre;
+x.fillText(txt,PX+46,ly);x.fillText(ha.toFixed(1)+' ha',PX+46,ly+24);ly+=58;});
+x.strokeStyle='#b91c1c';x.lineWidth=3;x.strokeRect(PX,ly-18,34,22);x.fillStyle='#111';
+x.fillText('Área de estudio / predio',PX+46,ly);ly+=45;
+// localizador
+x.font='800 24px system-ui';x.fillText('Localización',PX,ly+10);ly+=25;
+x.strokeStyle='#111';x.lineWidth=2;x.strokeRect(PX,ly,PW,230);
+await new Promise(res=>{const img=new Image();img.crossOrigin='anonymous';const lz=6,ln=2**lz;
+const ltx=Math.floor((((minx+maxx)/2)+180)/360*ln),lty=tyOf((miny+maxy)/2);
+img.onload=()=>{x.save();x.beginPath();x.rect(PX,ly,PW,230);x.clip();
+x.drawImage(img,PX+PW/2-128,ly+115-128,256,256);x.restore();res();};
+img.onerror=res;img.src=`https://tile.openstreetmap.org/6/${ltx}/${Math.floor((1-Math.log(Math.tan((miny+maxy)/2*Math.PI/180)+1/Math.cos((miny+maxy)/2*Math.PI/180))/Math.PI)/2*64)}.png`;});
+x.strokeStyle='#b91c1c';x.lineWidth=3;x.strokeRect(PX+PW/2-22,ly+93,44,44);ly+=260;
+x.fillStyle='#111';x.font='400 20px system-ui';
+x.fillText('Superficie total: '+totalHa.toFixed(2)+' ha',PX,ly);
+x.fillText('Clase dominante:',PX,ly+30);
+x.fillText(tabla[0][0].slice(0,34),PX,ly+58);
+x.fillText('Fecha: '+new Date().toLocaleDateString('es-MX'),PX,ly+95);
+x.fillText('Autor: '+(document.getElementById('autorMapa').value||'GeoSIG AI'),PX,ly+125);
+x.font='400 18px system-ui';
+x.fillText('Fuente: INEGI USV serie VII 1:250 000',55,H-28);
+x.fillText('Base: © OpenStreetMap · GeoSIG AI',1170,H-28);
 const csv='clase,superficie_ha,porcentaje\n'+tabla.map(([n,ha])=>`"${n}",${ha.toFixed(4)},${(ha/totalHa*100).toFixed(2)}`).join('\n');
 el.innerHTML=`<h3>📋 Ficha de caracterización del predio</h3>
 <p><strong>Superficie total:</strong> ${totalHa.toFixed(2)} ha<br>
