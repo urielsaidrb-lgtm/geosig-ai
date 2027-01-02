@@ -1,5 +1,7 @@
 import json, re, csv, io
-from fastapi import FastAPI, UploadFile, File
+from fastapi import FastAPI, UploadFile, File, Form
+from backend.api.gis_files import (read_geopackage, read_geotiff_metadata,
+                                   compute_ndvi, compute_terrain)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -70,6 +72,10 @@ def analyze(data: AnalyzeIn):
 @app.post("/api/upload")
 async def upload(file: UploadFile = File(...)):
     content = await file.read()
+    if file.filename.lower().endswith(".gpkg"):
+        return read_geopackage(content)
+    if file.filename.lower().endswith((".tif", ".tiff")):
+        return read_geotiff_metadata(content)
     if file.filename.lower().endswith(".zip"):
         import zipfile, shapefile
         zf = zipfile.ZipFile(io.BytesIO(content))
@@ -105,7 +111,19 @@ async def upload(file: UploadFile = File(...)):
                    {"type": "LineString", "coordinates": pts}
             feats.append({"type": "Feature", "properties": {}, "geometry": geom})
         return {"geojson": {"type": "FeatureCollection", "features": feats}}
-    return {"error": "Formato no soportado. Usa GeoJSON, KML, CSV con lon/lat o ZIP con Shapefile (.shp/.shx/.dbf/.prj)."}
+    return {"error": "Formato no soportado. Usa GeoPackage (.gpkg), GeoTIFF (.tif), GeoJSON, KML, CSV con lon/lat o ZIP con Shapefile (.shp/.shx/.dbf/.prj)."}
+
+@app.post("/api/raster/ndvi")
+async def raster_ndvi(file: UploadFile = File(...),
+                      red_band: int = Form(1), nir_band: int = Form(2)):
+    """NDVI real desde las bandas roja e infrarroja cercana de un GeoTIFF."""
+    return compute_ndvi(await file.read(), red_band, nir_band)
+
+@app.post("/api/raster/terrain")
+async def raster_terrain(file: UploadFile = File(...),
+                         band: int = Form(1), z_factor: float = Form(1.0)):
+    """Pendiente y aspecto reales desde un DEM GeoTIFF de una banda."""
+    return compute_terrain(await file.read(), band, z_factor)
 
 
 # --- Fase 2: análisis espacial real ---
