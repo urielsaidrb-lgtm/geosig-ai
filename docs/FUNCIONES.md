@@ -10,9 +10,10 @@ Principio: la IA interpreta, planifica, coordina y explica. Los cálculos se eje
 - Análisis espacial: buffer, intersección, unión, diferencia, recorte, disolución.
 - Inventario forestal: densidad, área basal, volumen con factor de forma configurable, riqueza, Shannon y Simpson.
 - Vista previa cartográfica y exportación PNG, PDF y GeoJSON.
+- Backend GeoPandas/Rasterio (GDAL): importación GeoPackage (capas listadas, primera reproyectada a EPSG:4326) y GeoTIFF (metadatos y estadísticas por banda); NDVI desde bandas roja/NIR con estadísticas y clases (ha solo con CRS proyectado, sin corrección atmosférica); pendiente/aspecto desde DEM con clases y orientación dominante (CRS geográfico = aproximado declarado; sin CRS se rechaza). Solo backend: no corre en GitHub Pages hasta desplegar servidor.
 
 ## Fase 2 — Análisis y teledetección
-SHP, KMZ, GeoPackage, Excel, GeoTIFF; DEM, pendientes, orientación, curvas de nivel, sombreado; hidrología (cuencas, flujo, drenaje); Sentinel/Landsat, NDVI, NDMI, EVI, SAVI, clasificación y detección de cambios; fuentes INEGI, CONABIO, CONAFOR, CONANP, CONAGUA, Copernicus, USGS, NASA, Planetary Computer, GBIF, WMS/WFS, registrando procedencia, fecha, resolución y licencia.
+KMZ, Excel; curvas de nivel, sombreado; hidrología (cuencas, flujo, drenaje); descarga Sentinel/Landsat, NDMI, EVI, SAVI, clasificación y detección de cambios; (GeoPackage, GeoTIFF, NDVI y pendiente/aspecto ya funcionan en backend, ver arriba); fuentes INEGI, CONABIO, CONAFOR, CONANP, CONAGUA, Copernicus, USGS, NASA, Planetary Computer, GBIF, WMS/WFS, registrando procedencia, fecha, resolución y licencia.
 
 ## Fase 3 — Forestal, biodiversidad y restauración
 Rodales, sitios, parcelas, árboles individuales, DN, alturas, existencias, estructura, regeneración, sanidad; flora/fauna, hábitat, corredores, fragmentación; diagnóstico de degradación, reforestación, supervivencia y monitoreo; informes técnicos Word/PDF/Excel.
